@@ -19,7 +19,11 @@ struct PanelLayout<Header: View, Content: View, Footer: View>: View {
             ScrollView {
                 content()
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { next in
+                        if contentHeight == nil || abs((contentHeight ?? 0) - next) >= 0.5 {
+                            contentHeight = next
+                        }
+                    }
             }
             // 不画滚动条：常显滚动条会挤占一条宽度，让卡片左右留白不对称；内容被底栏截住本身就说明还能往下滚。
             .scrollIndicators(.never)

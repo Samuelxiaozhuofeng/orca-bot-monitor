@@ -7,6 +7,7 @@ struct AttentionPreviewView: View {
     @ObservedObject var model: AttentionPreviewModel
     let onMarkRead: () -> Void
     let onReply: () -> Void
+    var onContentHeightChange: (CGFloat) -> Void = { _ in }
     @State private var bodyHeight: CGFloat = 120
     @State private var hoverMarkRead = false
     @State private var hoverReply = false
@@ -20,7 +21,11 @@ struct AttentionPreviewView: View {
                     bodyContent(item)
                         .padding(.horizontal, 15).padding(.vertical, 13)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 }
+                        .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { next in
+                            if abs(bodyHeight - next) >= 0.5 {
+                                bodyHeight = next
+                            }
+                        }
                 }
                 .scrollIndicators(.automatic)
                 .frame(height: min(max(bodyHeight, 44), model.maxBodyHeight))
@@ -28,6 +33,9 @@ struct AttentionPreviewView: View {
                 footer(item)
             }
             .frame(width: PreviewPlacement.width, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { h in
+                onContentHeightChange(h)
+            }
             .background(cardShape.fill(Theme.background))
             .overlay(cardShape.strokeBorder(Theme.rustStroke, lineWidth: 1))
             .clipShape(cardShape)

@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/Samuelxiaozhuofeng/orca-bot-monitor/releases) 下载最新的 `.dmg` 安装包（如 `Orca-Bot-Monitor-0.1.0.dmg`）。
+1. 前往 [Releases](https://github.com/Samuelxiaozhuofeng/orca-bot-monitor/releases) 下载最新的 `.dmg` 安装包（如 `Orca-Bot-Monitor-0.1.1.dmg`）。
 2. 双击打开安装包，将 **Orca Bot 监控.app** 拖入 **应用程序（Applications）** 文件夹。
 3. 首次启动后，应用不会出现在 Dock，请直接查看屏幕右上角菜单栏的虎鲸图标；建议在系统弹窗或「系统设置 → 通知」中允许本应用发送通知。
 
@@ -57,7 +57,7 @@ scripts/test.sh
 scripts/build-and-install.sh
 
 # 生成带「应用程序」快捷方式的发版 dmg（产物输出到 dist/）
-scripts/make-dmg.sh 0.1.0
+scripts/make-dmg.sh 0.1.1
 ```
 
 ## 隐私与安全说明

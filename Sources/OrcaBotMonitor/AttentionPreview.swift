@@ -106,10 +106,13 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
     private(set) var panelVisible = false
 
     private var panel: AttentionPreviewPanel?
+    private var hostingView: FirstMouseHostingView<AttentionPreviewView>?
     private weak var anchorWindow: NSWindow?
     private var cardScreenRect: NSRect = .zero
     private var visibleScreen: NSRect = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
     private var placing = false
+    private var placeScheduled = false
+    private var measuredHeight: CGFloat = 0
 
     private var showTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
@@ -218,6 +221,7 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
         panel = p
         loadContent(for: attention)
         place()
+        schedulePlace()
 
         if offscreen { return }
         if let anchor = window {
@@ -243,6 +247,8 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
         hoveringPreview = false
         shownCardId = nil
         isShown = false
+        placeScheduled = false
+        measuredHeight = 0
         if let p = panel {
             p.parent?.removeChildWindow(p)
             if p.isVisible { p.orderOut(nil) }
@@ -268,6 +274,13 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
 
     /// 当前浮卡计算出的窗口尺寸与位置（用于单测或合成截图）。
     var previewFrame: NSRect { panel?.frame ?? .zero }
+    /// 宿主视图的自动调窗选项（用于单测断言已关闭，防止布局循环）。
+    var hostingSizingOptions: NSHostingSizingOptions? { hostingView?.sizingOptions }
+    /// 宿主视图是否与窗口 contentView 解耦（外包容器，避免 NSHostingView.windowDidLayout 偷改窗口尺寸）。
+    var isHostingDetachedFromWindowRoot: Bool {
+        guard let p = panel, let host = hostingView else { return false }
+        return p.contentView !== host && host.superview === p.contentView
+    }
 
     /// 加载是否已完成（调试截图等加载完再拍）。
     var isLoaded: Bool {
@@ -353,12 +366,27 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
         let view = AttentionPreviewView(
             model: model,
             onMarkRead: { [weak self] in self?.handleMarkRead() },
-            onReply: { [weak self] in self?.handleReply() }
+            onReply: { [weak self] in self?.handleReply() },
+            onContentHeightChange: { [weak self] h in
+                guard let self else { return }
+                if abs(self.measuredHeight - h) >= 0.5 {
+                    self.measuredHeight = h
+                    self.schedulePlace()
+                }
+            }
         )
         let host = FirstMouseHostingView(rootView: view)
-        host.sizingOptions = [.intrinsicContentSize]
+        // 禁止 NSHostingView 在 AppKit DisplayCycle 布局期间自动改窗口尺寸：
+        // 1) 关闭 sizingOptions；2) 用普通 NSView 容器包一层（不直接挂作 p.contentView），
+        // 彻底切断 SwiftUI NSHostingView.windowDidLayout -> updateAnimatedWindowSize 自动改窗路径。
+        host.sizingOptions = []
         host.onHoverChanged = { [weak self] inside in self?.previewHover(inside) }
-        p.contentView = host
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: PreviewPlacement.width, height: 220))
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        hostingView = host
+        p.contentView = container
         return p
     }
 
@@ -387,18 +415,23 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// 把窗口尺寸重算合并到下一轮主循环，避免在 AppKit 布局/约束更新期间同步改窗口 frame。
     private func schedulePlace() {
-        DispatchQueue.main.async { [weak self] in self?.place() }
+        guard isShown, !placeScheduled else { return }
+        placeScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.placeScheduled = false
+            self.place()
+        }
     }
 
-    func windowDidResize(_ notification: Notification) { place() }
-
     private func place() {
-        guard let p = panel, let host = p.contentView, !placing else { return }
+        guard isShown, model.attention != nil, let p = panel, let host = hostingView, !placing else { return }
         placing = true
         defer { placing = false }
-        let fit = host.fittingSize
-        let size = NSSize(width: PreviewPlacement.width, height: max(fit.height, 120))
+        let rawH = measuredHeight > 0 ? measuredHeight : host.fittingSize.height
+        let size = NSSize(width: PreviewPlacement.width, height: max(ceil(rawH), 120))
         let panelRect = anchorWindow?.frame ?? cardScreenRect
         let frame = PreviewPlacement.frame(size: size, card: cardScreenRect, panel: panelRect, visible: visibleScreen)
         if frame != p.frame { p.setFrame(frame, display: true) }
