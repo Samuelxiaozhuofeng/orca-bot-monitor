@@ -1,12 +1,12 @@
 #!/bin/zsh
 # 公共打包逻辑：Release 构建 → 组装 .app（图标 + Info.plist）→ ad-hoc 签名。
-# 用法：scripts/bundle-app.sh <目标 .app 路径> [版本号，默认 0.1.1]
+# 用法：scripts/bundle-app.sh <目标 .app 路径> [版本号，默认 0.1.2]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP_NAME="Orca Bot 监控"
 BUNDLE_ID="local.orca-bot-monitor"
-DEFAULT_VERSION="0.1.1"
+DEFAULT_VERSION="0.1.2"
 BUILD_JOBS="${BUILD_JOBS:-4}"
 
 APP="${1:?用法: scripts/bundle-app.sh <目标 .app 路径> [版本号]}"
