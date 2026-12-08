@@ -354,7 +354,7 @@ struct QuickDispatchTests {
     func multilineWrapNoButtonOverlapAndPanelGrows() {
         _ = NSApplication.shared
         let replies = ReplyCenter(sender: MessageSender(runner: DebugSendRunner()))
-        let quick = QuickDispatchController(replies: replies)
+        let quick = QuickDispatchController(replies: replies, defaults: UserDefaults(suiteName: "test.qd.ctrl.\(UUID())")!)
         quick.show(bots: bots, offscreen: true)
         defer { quick.close(reason: "单测结束") }
         quick.settleOffscreenLayout()
@@ -413,7 +413,7 @@ struct QuickDispatchTests {
     func draftPreservedAcrossReopenAndClearedOnSuccess() async {
         _ = NSApplication.shared
         let replies = ReplyCenter(sender: MessageSender(runner: DebugSendRunner()))
-        let quick = QuickDispatchController(replies: replies)
+        let quick = QuickDispatchController(replies: replies, defaults: UserDefaults(suiteName: "test.qd.ctrl.\(UUID())")!)
         quick.show(bots: bots, offscreen: true)
         let m = quick.model
 
