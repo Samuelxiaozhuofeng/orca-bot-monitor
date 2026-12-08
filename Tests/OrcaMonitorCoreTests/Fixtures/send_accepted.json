@@ -1,0 +1,14 @@
+{
+  "id": "00000000-0000-4000-8000-000000000050",
+  "ok": true,
+  "result": {
+    "status": "accepted",
+    "receipt": {
+      "v": 1, "kind": "chat", "orcaSessionId": "00000000-0000-4000-8000-000000000028",
+      "requestId": "00000000-0000-4000-8000-000000000087", "delivery": "admitted_submitted",
+      "chat": {"sessionId": "00000000-0000-4000-8000-000000000028", "fence": 3}
+    },
+    "mutation": {"requestId": "00000000-0000-4000-8000-000000000087", "replayed": false}
+  },
+  "_meta": {"runtimeId": "00000000-0000-4000-8000-000000000061"}
+}

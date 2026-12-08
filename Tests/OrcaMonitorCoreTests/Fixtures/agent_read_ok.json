@@ -1,0 +1,42 @@
+{
+  "id": "00000000-0000-4000-8000-000000000089",
+  "ok": true,
+  "result": {
+    "orcaSessionId": "00000000-0000-4000-8000-000000000069",
+    "kind": "chat",
+    "agent": "claude",
+    "source": "chat",
+    "entries": [
+      {
+        "kind": "message",
+        "role": "user",
+        "text": "帮我确认本次改动的验证结果"
+      },
+      {
+        "kind": "tool",
+        "name": "Bash",
+        "state": "completed"
+      },
+      {
+        "kind": "message",
+        "role": "assistant",
+        "text": "测试全部通过，正在打包安装。"
+      },
+      {
+        "kind": "tool",
+        "name": "Bash",
+        "state": "completed"
+      },
+      {
+        "kind": "message",
+        "role": "assistant",
+        "text": "## 新版已安装完成\n\n这次改动已验证通过，详情见 [发布说明](https://example.com/release)：\n\n- **快速派活**：默认发到 `＋新对话`\n- *未读卡片*：支持悬停看全文与本机标已读\n\n| 检查项 | 结果 |\n| --- | :---: |\n| 单元测试 | 通过 |\n| 本地安装 | 已启动 |"
+      }
+    ],
+    "limited": true,
+    "state": "done"
+  },
+  "_meta": {
+    "runtimeId": "00000000-0000-4000-8000-000000000086"
+  }
+}

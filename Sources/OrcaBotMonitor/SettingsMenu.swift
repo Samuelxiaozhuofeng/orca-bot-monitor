@@ -1,0 +1,107 @@
+import SwiftUI
+import AppKit
+import ServiceManagement
+
+/// 右上角齿轮：不常动的设置都收在这里（刷新频率、通知、开机自启、退出）。
+struct SettingsMenu: View {
+    @ObservedObject var store: MonitorStore
+    @ObservedObject var login: LoginItemModel
+    @ObservedObject var hotKeys: HotKeySettings
+
+    var body: some View {
+        Menu {
+            Button("立即刷新") { store.refreshNow() }
+                .keyboardShortcut("r")
+                .disabled(store.isRefreshing)
+            Divider()
+            Picker("定时检查（有变化随时更新）", selection: $store.refreshInterval) {
+                ForEach(MonitorStore.intervals, id: \.self) { Text("每 \($0) 秒").tag($0) }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Toggle("扫描 VPS", isOn: $store.scanVPS)
+            Toggle("有变化时弹通知", isOn: $store.notificationsOn)
+            if store.notificationsBlockedBySystem {
+                Button("系统还没允许弹通知，去打开…") { Notifier.openSystemSettings() }
+            }
+            Toggle("开机自动启动", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
+            Toggle("菜单栏图标旁显示数字", isOn: $store.showMenuBarCounts)
+            Divider()
+            Text("快速派活快捷键：\(hotKeys.combo.display)")
+            if let p = hotKeys.problem { Text("⚠︎ " + p) }
+            Button("更改快捷键…") { store.recorder.show() }
+            Button("恢复默认（⌥ 空格）") { hotKeys.restoreDefault() }
+                .disabled(hotKeys.combo == .standard && hotKeys.problem == nil)
+            if !store.timingText.isEmpty {
+                Divider()
+                Text(store.timingText)
+            }
+            Divider()
+            Button("退出 Orca Bot 监控") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        } label: {
+            Image(systemName: "gearshape").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink2)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(Theme.chipFill))
+                .overlay(Circle().strokeBorder(Theme.cardStroke, lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("设置")
+        .accessibilityLabel("设置")
+    }
+}
+
+/// 面板开着时 ⌘R 刷新、⌘Q 退出（菜单没点开时，菜单项上的快捷键不一定生效，这里兜底）。
+struct PanelShortcuts: View {
+    @ObservedObject var store: MonitorStore
+    var body: some View {
+        Group {
+            Button("") { store.refreshNow() }.keyboardShortcut("r")
+            Button("") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 开机自启（登录项）的开关状态。以系统实际状态为准。
+@MainActor
+final class LoginItemModel: ObservableObject {
+    @Published private(set) var isOn = LoginItem.isOn
+    /// 没设成功或还需要用户去系统设置里点一下时的说明。
+    @Published private(set) var note: String?
+
+    func set(_ on: Bool) {
+        note = LoginItem.set(on)
+        isOn = LoginItem.isOn
+    }
+
+    /// 用户可能在系统设置里改过登录项：每次打开面板都重新看一眼。
+    func sync() {
+        isOn = LoginItem.isOn
+        if isOn { note = nil }
+    }
+}
+
+enum LoginItem {
+    static var isOn: Bool { SMAppService.mainApp.status == .enabled }
+
+    static func set(_ on: Bool) -> String? {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            if on && SMAppService.mainApp.status == .requiresApproval {
+                return "开机自启还需要在「系统设置 → 通用 → 登录项」里允许一下"
+            }
+            return nil
+        } catch {
+            return "设置开机自启没成功：\(error.localizedDescription)"
+        }
+    }
+}

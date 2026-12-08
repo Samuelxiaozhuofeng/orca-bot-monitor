@@ -1,0 +1,230 @@
+{
+ "id": "00000000-0000-4000-8000-000000000015",
+ "ok": true,
+ "result": {
+  "botId": "00000000-0000-4000-8000-000000000077",
+  "botName": "媒体助手",
+  "items": [
+   {
+    "uid": "00000000-0000-4000-8000-000000000025",
+    "number": 22,
+    "owner": {
+     "botId": "00000000-0000-4000-8000-000000000077",
+     "name": "媒体助手"
+    },
+    "assignee": {
+     "kind": "bot",
+     "botId": "00000000-0000-4000-8000-000000000077",
+     "name": "媒体助手"
+    },
+    "title": "示例任务24",
+    "description": null,
+    "doneMeans": "（已脱敏）",
+    "status": "needs_you",
+    "chat": {
+     "id": "00000000-0000-4000-8000-000000000035",
+     "kind": "home",
+     "title": "Home"
+    },
+    "madeBy": null,
+    "question": {
+     "eventId": "e275",
+     "text": "示例问题正文25",
+     "gist": "示例摘要：合并完成，等你确认推送26",
+     "decisions": [
+      {
+       "question": "可以推送并合进 main 吗？",
+       "replies": [
+        {
+         "label": "可以，推送并合并",
+         "recommended": true
+        },
+        {
+         "label": "先别推",
+         "recommended": false
+        }
+       ]
+      }
+     ]
+    },
+    "closeNote": null,
+    "wait": null,
+    "links": [
+     {
+      "kind": "dispatch",
+      "ref": "ctx_demo00000001",
+      "latest": "ctx_demo00000002",
+      "title": "示例工单1：审查通过，等待确认",
+      "state": "completed",
+      "agent": "claude",
+      "host": null,
+      "startedAt": 1796569467000,
+      "settledAt": 1796569511265,
+      "report": {
+       "subject": "示例汇报 1",
+       "body": "示例汇报正文 1：已完成示例改动并通过本地检查，等待确认。"
+      },
+      "reason": null,
+      "pr": null
+     },
+     {
+      "kind": "dispatch",
+      "ref": "ctx_demo00000003",
+      "latest": null,
+      "title": "角色：独立审查员，只读，不改代码，不派工人。不再派工人。项目 demo-project。",
+      "state": "completed",
+      "agent": "codex",
+      "host": null,
+      "startedAt": 1796569268000,
+      "settledAt": 1796569459666,
+      "report": {
+       "subject": "示例汇报 2",
+       "body": "示例汇报正文 2：已完成示例改动并通过本地检查，等待确认。"
+      },
+      "reason": null,
+      "pr": null
+     },
+     {
+      "kind": "dispatch",
+      "ref": "ctx_demo00000004",
+      "latest": null,
+      "title": "角色：独立审查员，只读，不改代码，不派工人。不再派工人。项目 demo-project。",
+      "state": "completed",
+      "agent": "antigravity",
+      "host": null,
+      "startedAt": 1796569285000,
+      "settledAt": 1796569445374,
+      "report": {
+       "subject": "示例汇报 3",
+       "body": "示例汇报正文 3：已完成示例改动并通过本地检查，等待确认。"
+      },
+      "reason": null,
+      "pr": null
+     }
+    ],
+    "version": 11,
+    "lastEventId": "e276",
+    "othersLastEventId": "e276",
+    "snoozedUntil": null,
+    "lastActivityAt": 1796569518349,
+    "createdAt": 1796568493219,
+    "updatedAt": 1796569518349,
+    "closedAt": null
+   },
+   {
+    "uid": "00000000-0000-4000-8000-000000000019",
+    "number": 20,
+    "owner": {
+     "botId": "00000000-0000-4000-8000-000000000077",
+     "name": "媒体助手"
+    },
+    "assignee": {
+     "kind": "bot",
+     "botId": "00000000-0000-4000-8000-000000000077",
+     "name": "媒体助手"
+    },
+    "title": "示例任务20",
+    "description": null,
+    "doneMeans": "（已脱敏）",
+    "status": "needs_you",
+    "chat": {
+     "id": "00000000-0000-4000-8000-000000000035",
+     "kind": "home",
+     "title": "Home"
+    },
+    "madeBy": null,
+    "question": {
+     "eventId": "e247",
+     "text": "示例问题正文27",
+     "gist": "示例摘要：合并完成，等你确认推送28",
+     "decisions": [
+      {
+       "question": "可以推送并合进 main 吗？",
+       "replies": [
+        {
+         "label": "可以，推送并合并",
+         "recommended": true
+        },
+        {
+         "label": "先别推",
+         "recommended": false
+        }
+       ]
+      }
+     ]
+    },
+    "closeNote": null,
+    "wait": null,
+    "links": [
+     {
+      "kind": "dispatch",
+      "ref": "ctx_demo00000005",
+      "latest": "ctx_demo00000006",
+      "title": "示例工单1：审查通过，等待确认",
+      "state": "completed",
+      "agent": "claude",
+      "host": null,
+      "startedAt": 1796568753000,
+      "settledAt": 1796568770451,
+      "report": {
+       "subject": "示例汇报 1",
+       "body": "示例汇报正文 1：已完成示例改动并通过本地检查，等待确认。"
+      },
+      "reason": null,
+      "pr": null
+     },
+     {
+      "kind": "dispatch",
+      "ref": "ctx_demo00000007",
+      "latest": null,
+      "title": "角色：独立审查员，只读，不改代码，不派工人。不再派工人。项目 demo-project。",
+      "state": "completed",
+      "agent": "codex",
+      "host": null,
+      "startedAt": 1796568669000,
+      "settledAt": 1796568727124,
+      "report": {
+       "subject": "示例汇报 2",
+       "body": "示例汇报正文 2：已完成示例改动并通过本地检查，等待确认。"
+      },
+      "reason": null,
+      "pr": null
+     },
+     {
+      "kind": "dispatch",
+      "ref": "ctx_demo00000008",
+      "latest": null,
+      "title": "角色：独立审查员，只读，不改代码，不派工人。不再派工人。项目 demo-project。",
+      "state": "completed",
+      "agent": "antigravity",
+      "host": null,
+      "startedAt": 1796568678000,
+      "settledAt": 1796568746435,
+      "report": {
+       "subject": "示例汇报 3",
+       "body": "示例汇报正文 3：已完成示例改动并通过本地检查，等待确认。"
+      },
+      "reason": null,
+      "pr": null
+     }
+    ],
+    "version": 10,
+    "lastEventId": "e248",
+    "othersLastEventId": "e248",
+    "snoozedUntil": null,
+    "lastActivityAt": 1796568776292,
+    "createdAt": 1796568203303,
+    "updatedAt": 1796568776292,
+    "closedAt": null
+   }
+  ],
+  "counts": {
+   "canceled": 1,
+   "done": 1,
+   "needs_you": 2
+  }
+ },
+ "_meta": {
+  "runtimeId": "00000000-0000-4000-8000-000000000064"
+ }
+}

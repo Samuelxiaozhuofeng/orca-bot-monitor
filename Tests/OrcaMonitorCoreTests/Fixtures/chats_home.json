@@ -1,0 +1,16 @@
+{
+  "id": "00000000-0000-4000-8000-000000000017",
+  "ok": true,
+  "result": {
+    "bot": "日常管家",
+    "chats": [
+      {"id": "00000000-0000-4000-8000-000000000031", "title": "项目总管: 示例话题1", "lastActivityAt": 1796575935733,
+       "lastAsked": "（已脱敏）", "lastSaid": "（已脱敏）", "home": false, "self": false, "closed": false},
+      {"id": "00000000-0000-4000-8000-000000000006", "title": "Home", "lastActivityAt": 1796500000000,
+       "lastAsked": "（已脱敏）", "lastSaid": "（已脱敏）", "home": true, "self": false, "closed": true},
+      {"id": "00000000-0000-4000-8000-000000000028", "title": "Home", "lastActivityAt": 1796568707071,
+       "lastAsked": "（已脱敏）", "lastSaid": "（已脱敏）", "home": true, "homeOf": "owner", "self": false, "closed": false}
+    ]
+  },
+  "_meta": {"runtimeId": "00000000-0000-4000-8000-000000000061"}
+}

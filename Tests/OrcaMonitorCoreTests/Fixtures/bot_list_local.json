@@ -1,0 +1,106 @@
+{
+  "id": "fixture",
+  "ok": true,
+  "result": {
+    "bots": [
+      {
+        "id": "00000000-0000-4000-8000-000000000038",
+        "name": "系统巡检",
+        "agent": "antigravity",
+        "paused": false,
+        "linked": [],
+        "specialty": "（已脱敏）",
+        "chats": {
+          "count": 2,
+          "home": true
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000078",
+        "name": "运维助手",
+        "agent": "claude",
+        "paused": false,
+        "linked": [],
+        "specialty": "（已脱敏）",
+        "chats": {
+          "count": 2,
+          "home": true
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000047",
+        "name": "代码助手",
+        "agent": "claude",
+        "paused": false,
+        "linked": [],
+        "specialty": "（已脱敏）",
+        "chats": {
+          "count": 5,
+          "home": true
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000082",
+        "name": "项目总管",
+        "agent": "claude",
+        "paused": false,
+        "linked": [],
+        "specialty": "（已脱敏）",
+        "chats": {
+          "count": 3,
+          "home": true
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000023",
+        "name": "笔记助手",
+        "agent": "claude",
+        "paused": false,
+        "linked": [],
+        "specialty": "（已脱敏）",
+        "chats": {
+          "count": 1,
+          "home": true
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000077",
+        "name": "媒体助手",
+        "agent": "claude",
+        "paused": false,
+        "linked": [],
+        "specialty": "（已脱敏）",
+        "chats": {
+          "count": 1,
+          "home": true
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000026",
+        "name": "日常管家",
+        "agent": "antigravity",
+        "paused": false,
+        "linked": [],
+        "specialty": "（已脱敏）",
+        "chats": {
+          "count": 3,
+          "home": true
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "name": "云端助手",
+        "agent": "claude",
+        "paused": false,
+        "specialty": "（已脱敏）",
+        "linked": [],
+        "server": {
+          "name": "demo-vps",
+          "on": "demo-vps"
+        }
+      }
+    ],
+    "unreachable": []
+  },
+  "_meta": {}
+}

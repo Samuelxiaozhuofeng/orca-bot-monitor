@@ -1,0 +1,87 @@
+import SwiftUI
+import AppKit
+
+/// 面板的配色与尺寸。暖米色到浅青的底、深青墨色文字；锈红只给「等你」，绿只给「正在干」。
+/// 每个颜色都有浅色 / 深色两套，跟随系统外观。
+enum Theme {
+    static let ink = Color.dyn(0x1E2B38, 0xEEF1F2)
+    static let ink2 = Color.dyn(0x66707B, 0xA6B0B8)
+    static let ink3 = Color.dyn(0x959DA6, 0x77838D)
+    static let hairline = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.10, da: 0.10)
+    static let hover = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.055, da: 0.07)
+    static let pressed = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.10, da: 0.12)
+
+    static let cardFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.52, da: 0.055)
+    static let cardStroke = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.09, da: 0.10)
+    static let chipFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.55, da: 0.08)
+
+    static let brand = Color.dyn(0x204F5C, 0x2E7183)
+    static let onBrand = Color.white
+
+    static let rust = Color.dyn(0xA5402D, 0xF29A85)
+    static let rustButton = Color.dyn(0xA5402D, 0xBE5039)
+    static let rustCardTop = Color.dyn(0xFEEEE5, 0x4A2922)
+    static let rustCardBottom = Color.dyn(0xF9DBD1, 0x3A211D)
+    static let rustStroke = Color.dyn(0xEDBDAF, 0x70392E)
+
+    static let green = Color.dyn(0x34805F, 0x74CDA3)
+    /// 提醒类提示（连不上、没发出去、快捷键被占用）的小图标。
+    static let warning = Color.dyn(0xB7791F, 0xE9B95C)
+
+    static let footer = Color.dyn(0xBFD3D8, 0x000000, la: 0.38, da: 0.22)
+
+    /// 浮卡 Markdown 排版（代码块、行内代码、引用、表格、链接）
+    static let codeBlockFill = Color.dyn(0x1E2B38, 0x000000, la: 0.055, da: 0.28)
+    static let inlineCodeFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.075, da: 0.12)
+    static let inlineCodeInk = Color.dyn(0x8B2E1E, 0xF5B29E)
+    static let quoteBar = Color.dyn(0x204F5C, 0x5BA3B5, la: 0.55, da: 0.65)
+    static let quoteFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.03, da: 0.045)
+    static let tableHeaderFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.06, da: 0.09)
+    static let tableStripeFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.02, da: 0.035)
+    static let markdownLink = Color.dyn(0x204F5C, 0x6BBBD0)
+
+    static let background = LinearGradient(
+        stops: [.init(color: .dyn(0xFCF3EA, 0x1C2831), location: 0),
+                .init(color: .dyn(0xF7F1EA, 0x17222A), location: 0.55),
+                .init(color: .dyn(0xE3ECEB, 0x111A20), location: 1)],
+        startPoint: .top, endPoint: .bottom)
+
+    /// 面板左右留白
+    static let gutter: CGFloat = 18
+    static let cardRadius: CGFloat = 14
+    static let rowRadius: CGFloat = 9
+}
+
+extension Color {
+    /// 浅色 / 深色各给一个十六进制色值（可带透明度），跟随当前外观。
+    static func dyn(_ light: UInt32, _ dark: UInt32, la: CGFloat = 1, da: CGFloat = 1) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let hex = isDark ? dark : light
+            return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: isDark ? da : la)
+        })
+    }
+}
+
+/// 白色半透明圆角卡片。
+struct PanelCard<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content() }
+            .padding(5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardFill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                .strokeBorder(Theme.cardStroke, lineWidth: 1))
+    }
+}
+
+/// 卡片里两行之间的细线，从文字起始处画到右边。
+struct RowDivider: View {
+    var body: some View {
+        Rectangle().fill(Theme.hairline).frame(height: 1)
+            .padding(.leading, 9 + GlyphTile.size + 12).padding(.trailing, 9)
+    }
+}

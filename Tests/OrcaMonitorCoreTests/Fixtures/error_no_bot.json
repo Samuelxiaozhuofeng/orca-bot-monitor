@@ -1,0 +1,11 @@
+{
+ "id": "00000000-0000-4000-8000-000000000003",
+ "ok": false,
+ "error": {
+  "code": "invalid_argument",
+  "message": "Name the bot with --bot, or run this from the bot’s chat."
+ },
+ "_meta": {
+  "runtimeId": "00000000-0000-4000-8000-000000000064"
+ }
+}
