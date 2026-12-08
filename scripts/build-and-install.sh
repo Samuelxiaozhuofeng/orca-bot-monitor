@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 APP_NAME="Orca Bot 监控"
 DEST_DIR="${INSTALL_DIR:-$HOME/Applications}"
 APP="$DEST_DIR/$APP_NAME.app"
-SHORT_VERSION="${APP_VERSION:-0.1.1}"
+SHORT_VERSION="${APP_VERSION:-0.1.2}"
 
 mkdir -p "$DEST_DIR"
 pkill -x OrcaBotMonitor 2>/dev/null && sleep 1 || true
