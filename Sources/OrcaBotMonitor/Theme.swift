@@ -43,6 +43,9 @@ enum Theme {
     static let inlineCodeInk = Color.dyn(0x8B2E1E, 0xF5B29E)
     static let quoteBar = Color.dyn(0x204F5C, 0x5BA3B5, la: 0.55, da: 0.65)
     static let quoteFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.03, da: 0.045)
+    /// 快速派活「它刚才说」引用区：弱于主输入框、明显是引用，深浅色均清晰可读。
+    static let replyQuoteFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.04, da: 0.05)
+    static let replyQuoteInk = Color.dyn(0x3B4956, 0xC6D0D6)
     static let tableHeaderFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.06, da: 0.09)
     static let tableStripeFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.02, da: 0.035)
     static let markdownLink = Color.dyn(0x204F5C, 0x6BBBD0)

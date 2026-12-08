@@ -8,6 +8,14 @@ final class QuickDispatchModel: ObservableObject {
     /// 展开着的下拉列表：机器人列表 / 对话列表。
     enum Menu: Equatable { case bot, destination }
 
+    /// 从「回复」进入快速派活时展示的「它刚才说」引用上下文。
+    struct ReplyQuote: Equatable {
+        var botName: String
+        var text: String
+        /// 收起成一行时显示的简短摘要（去掉换行与 Markdown 符号）。
+        var oneLineSummary: String { Summary.oneLine(text, max: 80) }
+    }
+
     /// 发完给主人看的：发给了谁的哪个对话、谁来干、点一下去哪。id 让自动收起只认自己这一条。
     struct Sent: Equatable {
         var id: Int
@@ -61,6 +69,12 @@ final class QuickDispatchModel: ObservableObject {
     var chatLoader: ((BotStatus) async -> ChatList?)?
     /// 展开列表最多多高（按屏幕可用高度算，超过就滚动）；呼出面板时由小窗设置。
     @Published var listMaxHeight: CGFloat = 320
+    /// 从「回复」进入时展示的「它刚才说」引用区（换机器人、换对话、发送成功、普通呼出均清除；带草稿误关重开保留）。
+    @Published private(set) var replyQuote: ReplyQuote?
+    /// 引用区是否收起成一行摘要（默认展开）。
+    @Published private(set) var quoteCollapsed = false
+    /// 引用区正文最高可视高度（默认约 6～8 行，更长在区内滚动）；呼出面板时由小窗按屏幕高度设置。
+    @Published var quoteMaxBodyHeight: CGFloat = 150
     /// 发完提示停留多久后自动收起小窗；只收起属于自己的那条提示。
     var autoCloseDelay: TimeInterval = 5
     var onAutoClose: (() -> Void)?
@@ -135,6 +149,27 @@ final class QuickDispatchModel: ObservableObject {
             pinnedBotId = nil
             destinationIndex = 0 // 主对话
         }
+        let quoteText = [p.replyQuote, bot.unreadSummary, bot.lastSaid]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        if let quoteText {
+            replyQuote = ReplyQuote(botName: bot.name, text: quoteText)
+            quoteCollapsed = false
+        } else {
+            clearReplyQuote()
+        }
+    }
+
+    /// 切换「它刚才说」引用区的展开 / 收起状态。
+    func toggleQuoteCollapsed() {
+        noteActivity()
+        guard replyQuote != nil else { return }
+        quoteCollapsed.toggle()
+    }
+
+    private func clearReplyQuote() {
+        replyQuote = nil
+        quoteCollapsed = false
     }
 
     /// 小窗开着时后台有新数据到：只原地更新已有 bot 的状态并追加新出现的 bot，不把列表里已有的 bot 删掉
@@ -213,7 +248,7 @@ final class QuickDispatchModel: ObservableObject {
     var hint: String? {
         guard let bot = current else { return nil }
         if let busy = busyHint { return busy }
-        if menu == nil, let said = chats?.chat(for: destination)?.preview?.it { return "它上次回：\(said)" }
+        if menu == nil, replyQuote == nil, let said = chats?.chat(for: destination)?.preview?.it { return "它上次回：\(said)" }
         if destination == .newChat, let m = helper.modelName {
             return "这段新对话直接由 \(m) 来当「\(bot.name)」，照旧读它的身份和规矩。"
         }
@@ -370,6 +405,7 @@ final class QuickDispatchModel: ObservableObject {
         clearNotice()
         guard changed else { return }
         pinnedChat = nil; pinnedBotId = nil; userChangedDestination = false
+        clearReplyQuote()
         destinationIndex = defaultDestinationIndex
         helper = .itself
         chats = nil
@@ -422,12 +458,14 @@ final class QuickDispatchModel: ObservableObject {
         }
     }
 
-    /// 换对话；离开「＋新对话」时模型回到它自己（模型只属于新对话）。
+    /// 换对话；离开「＋新对话」时模型回到它自己（模型只属于新对话）；真正切到别的对话时清掉原回复引用。
     func setDestination(_ i: Int) {
         guard destinations.indices.contains(i) else { return }
+        let changed = i != destinationIndex
         userChangedDestination = true
         destinationIndex = i
         if destination != .newChat { helper = .itself }
+        if changed { clearReplyQuote() }
         clearNotice()
     }
 

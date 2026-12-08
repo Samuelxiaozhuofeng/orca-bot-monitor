@@ -97,7 +97,8 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
     var offscreenOnly = false
 
     var onMarkRead: ((PanelModel.Attention) -> Void)?
-    var onReply: ((PanelModel.Attention) -> Void)?
+    /// 点浮卡「回复」回调：带上卡片与浮卡当前已拿到的回复正文（全文优先，否则摘要），不新增读取。
+    var onReply: ((PanelModel.Attention, String?) -> Void)?
 
     private(set) var isShown = false
     private(set) var shownCardId: String?
@@ -396,10 +397,27 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
         onMarkRead?(item)
     }
 
+    /// 当前浮卡已展示的正文（优先完整回复，加载中或失败时退回摘要），供「回复」直接传给快速派活。
+    func currentReplyText() -> String? {
+        let raw: String? = switch model.content {
+        case .loaded(let full): full
+        case .loading(let fallback): fallback
+        case .failed(let fallback, _): fallback
+        }
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    /// 触发当前浮卡的「回复」动作（界面点击与调试截图共用同一路径）。
+    func triggerReply() {
+        handleReply()
+    }
+
     private func handleReply() {
         guard let item = model.attention else { return }
+        let replyText = currentReplyText()
         hideImmediately()
-        onReply?(item)
+        onReply?(item, replyText)
     }
 
     private func scheduleClose() {

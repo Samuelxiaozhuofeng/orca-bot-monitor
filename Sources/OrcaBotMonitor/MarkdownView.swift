@@ -1,12 +1,15 @@
 import SwiftUI
 import OrcaMonitorCore
 
-/// 浮卡内的 Markdown 渲染视图：块级结构由 `MarkdownParser` 拆解，行内样式用 `AttributedString(markdown:)`。
+/// 浮卡与引用区共用的 Markdown 渲染视图：块级结构由 `MarkdownParser` 拆解，行内样式用 `AttributedString(markdown:)`。
 struct MarkdownView: View {
     let text: String
+    var muted: Bool = false
+    var compact: Bool = false
+    var bodyColor: Color? = nil
 
     var body: some View {
-        MarkdownBlocksView(blocks: MarkdownParser.parse(text), muted: false)
+        MarkdownBlocksView(blocks: MarkdownParser.parse(text), muted: muted, compact: compact, bodyColor: bodyColor)
             .textSelection(.enabled)
     }
 }
@@ -14,9 +17,15 @@ struct MarkdownView: View {
 private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
     let muted: Bool
+    var compact: Bool = false
+    var bodyColor: Color? = nil
+
+    private var baseFontSize: CGFloat { compact ? 12.5 : 13.5 }
+    private var lineSpacing: CGFloat { compact ? 2.5 : 3 }
+    private var primaryColor: Color { muted ? Theme.ink2 : (bodyColor ?? Theme.ink) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: compact ? 6 : 9) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
                 blockView(block, isFirst: idx == 0)
             }
@@ -28,33 +37,33 @@ private struct MarkdownBlocksView: View {
     private func blockView(_ block: MarkdownBlock, isFirst: Bool) -> some View {
         switch block {
         case .heading(let level, let text):
-            InlineMarkdownText(raw: text, fontSize: headingSize(level), weight: .bold, color: muted ? Theme.ink2 : Theme.ink)
-                .padding(.top, isFirst ? 0 : (level <= 2 ? 4 : 2))
+            InlineMarkdownText(raw: text, fontSize: headingSize(level), weight: .bold, color: primaryColor, lineSpacing: lineSpacing)
+                .padding(.top, isFirst ? 0 : (level <= 2 ? (compact ? 2 : 4) : (compact ? 1 : 2)))
 
         case .paragraph(let text):
-            InlineMarkdownText(raw: text, fontSize: 13.5, weight: .regular, color: muted ? Theme.ink2 : Theme.ink)
+            InlineMarkdownText(raw: text, fontSize: baseFontSize, weight: .regular, color: primaryColor, lineSpacing: lineSpacing)
 
         case .bulletList(let items):
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: compact ? 3.5 : 5) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         bulletMarker(checked: item.checked)
                             .frame(width: 12, alignment: .center)
-                        InlineMarkdownText(raw: item.text, fontSize: 13.5, weight: .regular, color: muted ? Theme.ink2 : Theme.ink)
+                        InlineMarkdownText(raw: item.text, fontSize: baseFontSize, weight: .regular, color: primaryColor, lineSpacing: lineSpacing)
                     }
                     .padding(.leading, CGFloat(item.level) * 14)
                 }
             }
 
         case .orderedList(let items):
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: compact ? 3.5 : 5) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("\(item.number).")
-                            .font(.system(size: 13, weight: .medium)).monospacedDigit()
+                            .font(.system(size: compact ? 12 : 13, weight: .medium)).monospacedDigit()
                             .foregroundStyle(Theme.ink2)
                             .frame(minWidth: 16, alignment: .trailing)
-                        InlineMarkdownText(raw: item.text, fontSize: 13.5, weight: .regular, color: muted ? Theme.ink2 : Theme.ink)
+                        InlineMarkdownText(raw: item.text, fontSize: baseFontSize, weight: .regular, color: primaryColor, lineSpacing: lineSpacing)
                     }
                     .padding(.leading, CGFloat(item.level) * 14)
                 }
@@ -66,16 +75,16 @@ private struct MarkdownBlocksView: View {
                     Text(language)
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(Theme.ink2)
-                        .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 2)
+                        .padding(.horizontal, 10).padding(.top, 5).padding(.bottom, 2)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(code)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(Theme.ink)
-                        .lineSpacing(3)
+                        .font(.system(size: compact ? 11.5 : 12, design: .monospaced))
+                        .foregroundStyle(primaryColor)
+                        .lineSpacing(compact ? 2.5 : 3)
                         .fixedSize(horizontal: true, vertical: true)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, language == nil ? 9 : 7)
+                        .padding(.vertical, language == nil ? (compact ? 7 : 9) : (compact ? 5 : 7))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,14 +96,14 @@ private struct MarkdownBlocksView: View {
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                     .fill(Theme.quoteBar)
                     .frame(width: 3)
-                MarkdownBlocksView(blocks: nested, muted: true)
+                MarkdownBlocksView(blocks: nested, muted: true, compact: compact, bodyColor: bodyColor)
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
+            .padding(.horizontal, 10).padding(.vertical, compact ? 5 : 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.quoteFill))
 
         case .table(let headers, let alignments, let rows):
-            MarkdownTableView(headers: headers, alignments: alignments, rows: rows)
+            MarkdownTableView(headers: headers, alignments: alignments, rows: rows, compact: compact)
 
         case .divider:
             Rectangle().fill(Theme.hairline).frame(height: 1).padding(.vertical, 2)
@@ -105,14 +114,22 @@ private struct MarkdownBlocksView: View {
     private func bulletMarker(checked: Bool?) -> some View {
         if let checked {
             Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .font(.system(size: 11.5))
+                .font(.system(size: compact ? 11 : 11.5))
                 .foregroundStyle(checked ? Theme.brand : Theme.ink2)
         } else {
-            Text("•").font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink2)
+            Text("•").font(.system(size: baseFontSize, weight: .bold)).foregroundStyle(Theme.ink2)
         }
     }
 
     private func headingSize(_ level: Int) -> CGFloat {
+        if compact {
+            switch level {
+            case 1: return 14.5
+            case 2: return 13.5
+            case 3: return 13
+            default: return 12.5
+            }
+        }
         switch level {
         case 1: return 16.5
         case 2: return 15.5
@@ -128,12 +145,13 @@ private struct InlineMarkdownText: View {
     let fontSize: CGFloat
     let weight: Font.Weight
     let color: Color
+    var lineSpacing: CGFloat = 3
 
     var body: some View {
         Text(Self.attributed(raw, fontSize: fontSize, weight: weight))
             .font(.system(size: fontSize, weight: weight))
             .foregroundStyle(color)
-            .lineSpacing(3)
+            .lineSpacing(lineSpacing)
             .tint(Theme.markdownLink)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -168,6 +186,7 @@ private struct MarkdownTableView: View {
     let headers: [String]
     let alignments: [MarkdownBlock.TableAlignment]
     let rows: [[String]]
+    var compact: Bool = false
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -190,7 +209,7 @@ private struct MarkdownTableView: View {
                     .background(rIdx.isMultiple(of: 2) ? Color.clear : Theme.tableStripeFill)
                 }
             }
-            .frame(minWidth: PreviewPlacement.width - 30, alignment: .leading)
+            .frame(minWidth: compact ? 260 : PreviewPlacement.width - 30, alignment: .leading)
         }
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.cardFill))
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
