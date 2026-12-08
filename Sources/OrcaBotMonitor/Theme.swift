@@ -4,9 +4,12 @@ import AppKit
 /// 面板的配色与尺寸。暖米色到浅青的底、深青墨色文字；锈红只给「等你」，绿只给「正在干」。
 /// 每个颜色都有浅色 / 深色两套，跟随系统外观。
 enum Theme {
-    static let ink = Color.dyn(0x1E2B38, 0xEEF1F2)
+    static let ink = Color(nsColor: nsInk)
     static let ink2 = Color.dyn(0x66707B, 0xA6B0B8)
-    static let ink3 = Color.dyn(0x959DA6, 0x77838D)
+    static let ink3 = Color(nsColor: nsInk3)
+    static let nsInk = NSColor.dyn(0x1E2B38, 0xEEF1F2)
+    static let nsInk3 = NSColor.dyn(0x959DA6, 0x77838D)
+    static let nsBrand = NSColor.dyn(0x204F5C, 0x2E7183)
     static let hairline = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.10, da: 0.10)
     static let hover = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.055, da: 0.07)
     static let pressed = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.10, da: 0.12)
@@ -15,7 +18,7 @@ enum Theme {
     static let cardStroke = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.09, da: 0.10)
     static let chipFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.55, da: 0.08)
 
-    static let brand = Color.dyn(0x204F5C, 0x2E7183)
+    static let brand = Color(nsColor: nsBrand)
     static let onBrand = Color.white
 
     static let rust = Color.dyn(0xA5402D, 0xF29A85)
@@ -52,15 +55,22 @@ enum Theme {
     static let rowRadius: CGFloat = 9
 }
 
-extension Color {
+extension NSColor {
     /// 浅色 / 深色各给一个十六进制色值（可带透明度），跟随当前外观。
-    static func dyn(_ light: UInt32, _ dark: UInt32, la: CGFloat = 1, da: CGFloat = 1) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+    static func dyn(_ light: UInt32, _ dark: UInt32, la: CGFloat = 1, da: CGFloat = 1) -> NSColor {
+        NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let hex = isDark ? dark : light
             return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                            blue: CGFloat(hex & 0xFF) / 255, alpha: isDark ? da : la)
-        })
+        }
+    }
+}
+
+extension Color {
+    /// 浅色 / 深色各给一个十六进制色值（可带透明度），跟随当前外观。
+    static func dyn(_ light: UInt32, _ dark: UInt32, la: CGFloat = 1, da: CGFloat = 1) -> Color {
+        Color(nsColor: NSColor.dyn(light, dark, la: la, da: da))
     }
 }
 

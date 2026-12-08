@@ -8,7 +8,8 @@ struct QuickDispatchView: View {
     let submit: (Bool) -> Void
     let open: (JumpTarget) -> Void
     var onSizeChange: (CGSize) -> Void = { _ in }
-    @FocusState private var focused: Bool
+    /// 记录输入框文字区与发送按钮在 inputBox 内的实际布局范围（供自动化检查验证永不重叠）。
+    var onInputFrames: ((CGRect?, CGRect?) -> Void)? = nil
     /// 展开列表的内容高度（超过可用高度时限制高度、可滚动）。
     @State private var listHeight: CGFloat = 0
 
@@ -34,14 +35,9 @@ struct QuickDispatchView: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.background))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .onAppear { focused = true }
-        .onChange(of: model.selected) { focused = true }
+        .onAppear { model.requestFocus() }
+        .onChange(of: model.selected) { model.requestFocus() }
         .onChange(of: model.text) { model.edited() }
-        .onChange(of: model.focusRequest) {
-            // 先放开再要回，确保复用的小窗每次打开输入框都真的拿到焦点。
-            focused = false
-            DispatchQueue.main.async { focused = true }
-        }
     }
 
     private var header: some View {
@@ -69,7 +65,7 @@ struct QuickDispatchView: View {
                 }
                 if model.destination == .newChat {
                     Text("·").foregroundStyle(Theme.ink2)
-                    Button { model.cycleModel(1); focused = true } label: {
+                    Button { model.cycleModel(1); model.requestFocus() } label: {
                         Text("用 \(model.modelLabel)").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.brand)
                             .padding(.horizontal, 4).padding(.vertical, 4).contentShape(Rectangle())
                     }
@@ -84,7 +80,7 @@ struct QuickDispatchView: View {
     }
 
     private func segment<L: View>(open: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
-        Button { action(); focused = true } label: {
+        Button { action(); model.requestFocus() } label: {
             HStack(spacing: 6) {
                 label()
                 Text(open ? "▲" : "▼").font(.system(size: 9)).foregroundStyle(Theme.ink2)
@@ -180,7 +176,7 @@ struct QuickDispatchView: View {
     }
 
     private func menuRow<L: View>(on: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
-        Button { action(); focused = true } label: {
+        Button { action(); model.requestFocus() } label: {
             HStack(spacing: 8) { label() }
                 .font(.system(size: 14)).foregroundStyle(Theme.ink)
                 .padding(.horizontal, 10).padding(.vertical, 6)
@@ -193,17 +189,29 @@ struct QuickDispatchView: View {
     }
 
     private var inputBox: some View {
-        HStack(spacing: 8) {
-            TextField(model.current.map { "说一句要「\($0.name)」做的事，回车发出…" } ?? "现在没有可以派活的机器人", text: $model.text)
-                .textFieldStyle(.plain).font(.system(size: 16)).foregroundStyle(Theme.ink)
-                .focused($focused)
-                .disabled(model.isSending || model.current == nil)
+        HStack(alignment: .bottom, spacing: 8) {
+            QuickInputEditor(
+                text: $model.text,
+                placeholder: model.current.map { "说一句要「\($0.name)」做的事，回车发出…" } ?? "现在没有可以派活的机器人",
+                isDisabled: model.isSending || model.current == nil,
+                focusRequest: model.focusRequest,
+                onMultilineChange: { model.inputWrapped = $0 }
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("quickInputBox")) } action: {
+                onInputFrames?($0, nil)
+            }
             Button { submit(false) } label: {
                 if model.isSending { ProgressView().controlSize(.small).frame(width: 52) } else { Text("发送 ↵") }
             }
             .buttonStyle(BrandButtonStyle())
-            .disabled(model.isSending || model.text.trimmingCharacters(in: .whitespaces).isEmpty)
+            .fixedSize()
+            .disabled(model.isSending || model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("quickInputBox")) } action: {
+                onInputFrames?(nil, $0)
+            }
         }
+        .coordinateSpace(name: "quickInputBox")
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.cardFill))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.brand.opacity(0.45), lineWidth: 1))

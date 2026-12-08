@@ -16,7 +16,7 @@ import OrcaMonitorCore
 /// - `--debug-shot-target=quick|hotkey|preview`：`--debug-shot` 改存快速派活小条 / 快捷键设置小窗 / 悬停浮卡
 /// - `--debug-hover-card=unread|needs-you|<bot 名>`：摆出对应卡片的悬停全文浮卡；配合 `--debug-window --debug-shot=` 会把浮卡和面板并排合成一张图
 /// - `--debug-quick=<一句话>`：数据到齐后打开快速派活小条并填上这句（不发）；`--debug-quick-keys=down,right,…`：填字后再按这些键
-///   （left/right/up/down/tab/enter/esc/opt<n>）；`--debug-quick-send`：（仅假数据）再按回车用假发送器发出；`--debug-hotkey`：打开快捷键设置小窗
+///   （left/right/up/down/tab/enter/esc/opt<n>）；`--debug-quick-reopen`：填字后关掉再呼出（验草稿保留）；`--debug-quick-send`：（仅假数据）再按回车用假发送器发出；`--debug-hotkey`：打开快捷键设置小窗
 /// - `--debug-expand-cards`：等你拍板的卡片都摆成展开的样子；`--debug-answer=<bot 名>`：（仅假数据）替你点它卡片的第一个选项
 /// - `--debug-send-fail`：假发送器一律回「发送失败」
 /// - `--debug-verify-expand`：全透明离屏自检（不激活、不露面）：悬停拍板浮卡 → 点「拍板」展开 → 收起 → 未读浮卡 → 快速派活展开收起，正常退出 0
@@ -50,6 +50,7 @@ extension AppDelegate {
             let text = String(a.dropFirst("--debug-quick=".count))
             let keys = args.first { $0.hasPrefix("--debug-quick-keys=") }
                 .map { $0.dropFirst("--debug-quick-keys=".count).split(separator: ",").map(String.init) } ?? []
+            let reopen = args.contains("--debug-quick-reopen")
             let send = args.contains("--debug-quick-send") && args.contains { $0.hasPrefix("--debug-state=") }
             afterLoaded {
                 store.openQuickDispatch(offscreen: offscreen)
@@ -58,6 +59,12 @@ extension AppDelegate {
                 // 先填字再按键（和主人先打字、再 ↓ 展开列表一样；反过来一打字列表就收起了）。
                 m.text = text
                 try? await Task.sleep(nanoseconds: 300_000_000)
+                if reopen {
+                    store.quick.close(reason: "调试模拟误关")
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    store.openQuickDispatch(offscreen: offscreen)
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                }
                 for k in keys {
                     switch k {
                     case "left": _ = m.handle(.left)

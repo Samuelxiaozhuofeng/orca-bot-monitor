@@ -48,6 +48,10 @@ final class QuickDispatchModel: ObservableObject {
     /// 当前 bot 的对话一览（异步加载；没到或失败时为 nil，只是没有「接着聊」）。
     @Published private(set) var chats: ChatList?
     @Published var text = ""
+    /// 输入框当前是否因超宽自动折成多行（由输入框排版更新，不触发重绘）。
+    var inputWrapped = false
+    /// 输入框内容是否占了多行（含手动换行或自动折行）；多行且列表收起时 ↑↓ 留给光标移动。
+    var isInputMultiline: Bool { text.contains("\n") || inputWrapped }
     @Published private(set) var phase: Phase = .editing
     /// 每次重新打开（且没有在途发送）加一；迟到的回调只认自己那一次。
     private(set) var generation = 0
@@ -97,7 +101,7 @@ final class QuickDispatchModel: ObservableObject {
             }
         }
         bots = list
-        text = ""
+        // 误关不丢字：只保留未发出的草稿，只在发送成功时清空。
         phase = .editing
         pickBot(targetIndex, force: true)
         if let p = preselect {
@@ -245,7 +249,7 @@ final class QuickDispatchModel: ObservableObject {
     /// 键位（主人已拍板，见 AGENTS.md）：
     /// - ←→：对话列表开着且选中「＋新对话」时挑模型；否则输入框空着时换机器人，有字时留给光标。
     /// - Tab / ⇧Tab 任何时候换机器人；⌥数字直达第 N 个。
-    /// - ↑↓：机器人列表开着时在里面移动；否则换对话（列表关着时 ↓ 展开并移到下一项，↑ 只展开）。
+    /// - ↑↓：机器人列表开着时在里面移动；对话列表开着时切换对话；列表关着时若输入为多行则留给光标上下移动，否则换对话（↓ 展开并移到下一项，↑ 只展开）。
     /// - ↵：列表开着只收起列表；关着才发出。⌘↵ 任何时候直接开新对话发出。
     /// - Esc：列表开着先收列表，否则关面板。
     func handle(_ key: QuickKey) -> QuickKeyResult {
@@ -272,6 +276,8 @@ final class QuickDispatchModel: ObservableObject {
                 menu = .bot
             } else if menu == .destination {
                 setDestination(wrap(destinationIndex + step, destinations.count))
+            } else if isInputMultiline {
+                return .passThrough
             } else {
                 menu = .destination
                 if key == .down { setDestination(wrap(destinationIndex + 1, destinations.count)) }
@@ -363,6 +369,7 @@ final class QuickDispatchModel: ObservableObject {
             if unconfirmed?.identity == id { unconfirmed = nil }
             defaults.set(bot.id, forKey: Self.lastKey)
             text = ""
+            inputWrapped = false
             // 发完回到默认（这个 bot、主对话、它自己、列表收起），接着派下一件也不会误发到新对话。
             pickBot(selected, force: true)
             sentSerial += 1

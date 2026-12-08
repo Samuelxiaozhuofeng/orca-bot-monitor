@@ -119,8 +119,8 @@ struct QuickDispatchReplayTests {
         let spy = Spy()
         spy.results = [uncertain(lostLaunch)]
         _ = await m.send(forceNew: true, using: spy.send)
-        m.load(bots)                                              // 关掉再呼出
-        #expect(m.text.isEmpty && m.destination == .home && m.unconfirmed != nil)
+        m.load(bots)                                              // 关掉再呼出（草稿保留，重放记录也在）
+        #expect(m.text == "开一段" && m.destination == .home && m.unconfirmed != nil)
         m.text = "开一段"
         #expect(await m.send(using: spy.send))                  // 甲 › 主对话：身份不同，正常发
         #expect(spy.calls[1].replay == nil && spy.calls[1].destination == .home)

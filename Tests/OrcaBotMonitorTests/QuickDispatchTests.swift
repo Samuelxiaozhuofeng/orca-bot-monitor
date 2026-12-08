@@ -349,4 +349,150 @@ struct QuickDispatchTests {
         #expect(spy.calls.count == 1 && m.text == "整理桌面")
         #expect(m.phase == .failed(bot: "甲", why: "Orca 没有回应", canRetry: true))
     }
+
+    @Test("长文本自动折行、最多约 5 行并框内滚动；文字区与发送按钮永不重叠；面板随之长高且不出屏")
+    func multilineWrapNoButtonOverlapAndPanelGrows() {
+        _ = NSApplication.shared
+        let replies = ReplyCenter(sender: MessageSender(runner: DebugSendRunner()))
+        let quick = QuickDispatchController(replies: replies)
+        quick.show(bots: bots, offscreen: true)
+        defer { quick.close(reason: "单测结束") }
+        quick.settleOffscreenLayout()
+
+        let singleText = quick.inputTextFrame
+        let singleButton = quick.sendButtonFrame
+        let singlePanel = quick.panelFrame
+        #expect(singleText.width > 200 && singleButton.width > 40)
+        #expect(!singleText.intersects(singleButton))
+        #expect(singleText.maxX <= singleButton.minX)
+
+        // 1. 较长一段无换行文字：自动折成多行，面板向下长高、顶边不动，文字区与发送按钮不重叠
+        quick.model.text = "请帮我把本周三个项目的进展汇总成一页简报，标出已完成的里程碑、目前卡住的阻塞项以及下周需要拍板的优先级顺序，尽量用大白话写清楚，方便我直接同步到群里。"
+        quick.settleOffscreenLayout()
+
+        let wrappedText = quick.inputTextFrame
+        let wrappedButton = quick.sendButtonFrame
+        let wrappedPanel = quick.panelFrame
+        #expect(!wrappedText.intersects(wrappedButton))
+        #expect(wrappedText.maxX <= wrappedButton.minX)
+        #expect(wrappedText.height > singleText.height + 25)
+        #expect(wrappedPanel.height > singlePanel.height + 25)
+        #expect(abs(wrappedPanel.maxY - singlePanel.maxY) < 2)
+        if let screen = quick.visibleScreenFrame {
+            #expect(screen.contains(wrappedPanel))
+        }
+        #expect(quick.model.isInputMultiline)
+
+        // 2. 超过 5 行（12 行）：输入框停在约 5 行上限高度，在框内滚动，仍不与发送按钮重叠
+        quick.model.text = (1...12).map { "第 \($0) 行：核对今天的发布清单和各项提醒" }.joined(separator: "\n")
+        quick.settleOffscreenLayout()
+
+        let cappedText = quick.inputTextFrame
+        let cappedButton = quick.sendButtonFrame
+        let cappedPanel = quick.panelFrame
+        let expectedCap = QuickInputMetrics.measure(text: "1\n2\n3\n4\n5\n6", width: cappedText.width).height
+        #expect(!cappedText.intersects(cappedButton))
+        #expect(cappedText.maxX <= cappedButton.minX)
+        #expect(abs(cappedText.height - expectedCap) <= 2)
+        #expect(cappedPanel.height > wrappedPanel.height)
+        if let scroll = quick.inputScrollView {
+            #expect(scroll.hasVerticalScroller)
+            #expect(scroll.textView.frame.height > scroll.contentSize.height + 10)
+        } else {
+            Issue.record("应能找到多行输入框容器")
+        }
+
+        // 3. 清空后：高度回落到单行，关闭滚动条
+        quick.model.text = ""
+        quick.settleOffscreenLayout()
+        #expect(abs(quick.panelFrame.height - singlePanel.height) <= 2)
+        #expect(quick.inputScrollView?.hasVerticalScroller == false)
+    }
+
+    @Test("误关不丢字：点别处/Esc 关面板再开草稿还在，切机器人/对话和发送失败都保留，只有发送成功后清空")
+    func draftPreservedAcrossReopenAndClearedOnSuccess() async {
+        _ = NSApplication.shared
+        let replies = ReplyCenter(sender: MessageSender(runner: DebugSendRunner()))
+        let quick = QuickDispatchController(replies: replies)
+        quick.show(bots: bots, offscreen: true)
+        let m = quick.model
+
+        // 输入草稿并模拟点别处误关 → 重新呼出仍在
+        m.text = "还没写完的草稿\n第二行"
+        quick.close(reason: "点了别处")
+        quick.show(bots: bots, offscreen: true)
+        #expect(m.text == "还没写完的草稿\n第二行")
+
+        // 按 Esc 关面板 → 重新呼出仍在
+        #expect(m.handle(.escape) == .close)
+        quick.close(reason: "按了 Esc")
+        quick.show(bots: bots, offscreen: true)
+        #expect(m.text == "还没写完的草稿\n第二行")
+
+        // 切换机器人、切换对话不清空草稿
+        _ = m.handle(.tab(back: false))
+        #expect(m.current?.name == "乙" && m.text == "还没写完的草稿\n第二行")
+        m.pickDestination(0)
+        #expect(m.text == "还没写完的草稿\n第二行")
+
+        // 发送失败保留草稿，关面板再开也仍在
+        let spy = Spy()
+        spy.results = [.failure(DispatchFailure(why: "超时"))]
+        #expect(!(await m.send(using: spy.send)))
+        #expect(m.text == "还没写完的草稿\n第二行")
+        quick.close(reason: "点了别处")
+        quick.show(bots: bots, offscreen: true)
+        #expect(m.text == "还没写完的草稿\n第二行")
+
+        // 发送成功后清空，再开也保持空白
+        #expect(await m.send(using: spy.send))
+        #expect(m.text.isEmpty)
+        quick.close(reason: "单测结束")
+        quick.show(bots: bots, offscreen: true)
+        #expect(m.text.isEmpty)
+        quick.close(reason: "单测结束")
+    }
+
+    @Test("键位与输入法：↵ 发送、⌘↵ 新对话、⇧↵ 手动换行；多行时 ↑↓ 让给光标，列表开着时仍选列表；组字时检测 markedText")
+    func multilineKeysShiftEnterAndIME() {
+        _ = NSApplication.shared
+        let makeKey = { (code: UInt16, mods: NSEvent.ModifierFlags, chars: String) -> NSEvent in
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods,
+                             timestamp: 0, windowNumber: 0, context: nil,
+                             characters: chars, charactersIgnoringModifiers: chars,
+                             isARepeat: false, keyCode: code)!
+        }
+        #expect(QuickDispatchController.quickKey(makeKey(36, [], "\r")) == .enter)
+        #expect(QuickDispatchController.quickKey(makeKey(36, [.command], "\r")) == .commandEnter)
+        // ⇧↵ 不被面板拦截，交由输入框插入换行
+        #expect(QuickDispatchController.quickKey(makeKey(36, [.shift], "\r")) == nil)
+
+        // 真实 QuickInputTextView 收到 ⇧↵ 换行指令时插入 \n，且输入法组字期间 hasMarkedText 为 true
+        let scroll = QuickInputScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 40))
+        scroll.textView.string = "第一行"
+        scroll.textView.setSelectedRange(NSRange(location: 3, length: 0))
+        scroll.textView.keyDown(with: makeKey(36, [.shift], "\r"))
+        #expect(scroll.textView.string == "第一行\n")
+
+        scroll.textView.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(scroll.textView.hasMarkedText())
+        scroll.textView.unmarkText()
+        #expect(!scroll.textView.hasMarkedText())
+
+        // 多行时 ↑↓（列表收起）让给光标移动；列表展开时仍控制列表
+        let m = model()
+        m.load(bots)
+        m.text = "第一行\n第二行"
+        #expect(m.handle(.up) == .passThrough && m.menu == nil)
+        #expect(m.handle(.down) == .passThrough && m.menu == nil)
+        m.toggleMenu(.destination)
+        #expect(m.handle(.down) == .handled && m.destination == .newChat)
+
+        // 自动折行（无 \n）时 ↑↓ 同样让给光标移动
+        m.toggleMenu(.destination)
+        m.text = "很长的一段没有换行符的文字"
+        m.inputWrapped = true
+        #expect(m.handle(.up) == .passThrough && m.menu == nil)
+        #expect(m.handle(.down) == .passThrough && m.menu == nil)
+    }
 }
