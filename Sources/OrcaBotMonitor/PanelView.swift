@@ -8,6 +8,7 @@ struct PanelView: View {
     @StateObject private var login = LoginItemModel()
     @State private var showOlder = false
     @State private var showArchived = DebugFlags.expandArchived
+    @State private var showFiltered = DebugFlags.expandFiltered
     /// 仅在面板可见时按 30 秒推进的当前时间（不拆分支，避免关面板重建子视图清掉草稿）。
     @State private var tick = Date()
     /// 展开了「拍板」的卡片。
@@ -71,7 +72,7 @@ struct PanelView: View {
                     .font(.system(size: 13)).foregroundStyle(Theme.ink2)
             }
             Spacer()
-            SettingsMenu(store: store, login: login, hotKeys: store.hotKeys)
+            SettingsMenu(store: store, login: login, hotKeys: store.hotKeys, smartFilter: store.smartFilter)
         }
         .padding(.horizontal, Theme.gutter).padding(.top, 18).padding(.bottom, 16)
     }
@@ -120,8 +121,15 @@ struct PanelView: View {
                 BigState(symbol: "checkmark.circle", title: "现在没什么事",
                          subtitle: "没有要你拍板的，也没有 bot 在干活。")
             }
+            if !p.filtered.isEmpty {
+                FilteredUnreadSection(items: p.filtered, now: now, expanded: $showFiltered) { store.jump($0.jump) }
+            }
         } else {
             attentionSection(p)
+            if !p.filtered.isEmpty {
+                FilteredUnreadSection(items: p.filtered, now: now, expanded: $showFiltered,
+                                      topPadding: p.attention.isEmpty ? 0 : 8) { store.jump($0.jump) }
+            }
             workingSection(p, now: now)
             recentSection(p, now: now)
         }

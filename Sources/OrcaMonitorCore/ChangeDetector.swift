@@ -44,11 +44,15 @@ public struct ChangeDetector: Sendable {
 
     public init() {}
 
-    public mutating func process(_ snapshot: MonitorSnapshot) -> [MonitorEvent] {
-        snapshot.hosts.flatMap { process(host: $0) }
+    public mutating func process(_ snapshot: MonitorSnapshot, pendingUnread: Set<String> = [],
+                                 filteredUnread: Set<String> = []) -> [MonitorEvent] {
+        snapshot.hosts.flatMap { process(host: $0, pendingUnread: pendingUnread, filteredUnread: filteredUnread) }
     }
 
-    public mutating func process(host snap: HostSnapshot) -> [MonitorEvent] {
+    /// pendingUnread：正在等智能过滤判定的未读 marker（先按住不弹，也不记入已见基线，等结果回来后再决定）。
+    /// filteredUnread：已被智能过滤判为「自动收起」的未读 marker（不弹通知，同时记入已见，避免关闭开关后补弹旧消息）。
+    public mutating func process(host snap: HostSnapshot, pendingUnread: Set<String> = [],
+                                 filteredUnread: Set<String> = []) -> [MonitorEvent] {
         let key = snap.host.key
         if snap.isLoading || snap.isStale { return [] }
         guard snap.reachable else {
@@ -60,8 +64,7 @@ public struct ChangeDetector: Sendable {
             states[key] = Self.state(of: snap, previous: nil)
             return []
         }
-        let now = Self.state(of: snap, previous: before)
-        states[key] = now
+        var now = Self.state(of: snap, previous: before)
 
         var events: [MonitorEvent] = []
         let botsByName = Dictionary(snap.bots.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
@@ -79,6 +82,17 @@ public struct ChangeDetector: Sendable {
         }
         for name in before.workingBots.subtracting(now.workingBots) {
             guard let bot = botsByName[name] else { continue }
+            // 这条刚结束的回复如果正在等智能过滤或已被过滤，同步按住 / 静音「刚忙完」，防止开工通知先弹出来。
+            if let chatId = bot.lastSaidChatId,
+               let unread = bot.unreadChats.first(where: { $0.sessionId == chatId }) {
+                if pendingUnread.contains(unread.marker) {
+                    now.workingBots.insert(name)
+                    continue
+                }
+                if filteredUnread.contains(unread.marker) {
+                    continue
+                }
+            }
             // 正文是哪段聊天说的，点开和回复就去哪段（不用「未读优先」的默认入口，免得回复发进另一段聊天）。
             let saidJump: JumpTarget = bot.lastSaid != nil && bot.lastSaidChatId != nil
                 ? .botChat(bot: name, chatId: bot.lastSaidChatId!, host: snap.host, botId: Self.botId(bot.jump)) : bot.jump
@@ -98,7 +112,10 @@ public struct ChangeDetector: Sendable {
                                        jump: w.jump))
         }
         for bot in snap.bots {
-            let fresh = bot.unreadChats.filter { !(before.unreadMarkers[bot.name] ?? []).contains($0.marker) }
+            let seen = before.unreadMarkers[bot.name] ?? []
+            let fresh = bot.unreadChats.filter {
+                !seen.contains($0.marker) && !pendingUnread.contains($0.marker) && !filteredUnread.contains($0.marker)
+            }
             guard let newest = fresh.first else { continue }
             events.append(MonitorEvent(kind: .unread,
                                        key: "unread:\(key):\(bot.name):\(fresh.map(\.marker).sorted().joined(separator: ","))",
@@ -111,6 +128,17 @@ public struct ChangeDetector: Sendable {
         // 同一个 bot 同一轮已有「刚忙完」或「等你拍板」，「有新回复」就不再单独弹。
         let otherBots = Set(events.filter { $0.kind == .botFinished || $0.kind == .needsYou }.map(\.subject))
         events.removeAll { $0.kind == .unread && otherBots.contains($0.subject) }
+        // 仍在判定中的新未读不写入已见基线（除非它本来就在基线里，或同轮已由刚忙完/等你拍板通知过）。
+        if !pendingUnread.isEmpty {
+            for bot in snap.bots where !otherBots.contains(bot.name) {
+                let prevSeen = before.unreadMarkers[bot.name] ?? []
+                let kept = bot.unreadChats.map(\.marker).filter { m in
+                    !pendingUnread.contains(m) || prevSeen.contains(m)
+                }
+                now.unreadMarkers[bot.name] = Set(kept)
+            }
+        }
+        states[key] = now
         events = events.filter { alreadySent.insert($0.key).inserted }
         return events.sorted { $0.kind > $1.kind }
     }

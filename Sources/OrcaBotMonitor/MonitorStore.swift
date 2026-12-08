@@ -76,7 +76,7 @@ final class MonitorStore: ObservableObject {
     }
     private static let archiveKey = "archivedBots"
     /// 「标为已读」的未读对话记录（存在本机偏好里，不动 Orca）。
-    private var readUnread = ReadUnreadBook() {
+    var readUnread = ReadUnreadBook() {
         didSet {
             guard readUnread != oldValue, !Self.isDebugState else { return }
             if readUnread.isEmpty {
@@ -87,6 +87,22 @@ final class MonitorStore: ObservableObject {
         }
     }
     private static let readUnreadKey = "readUnreadMarkers"
+    /// 智能过滤判定簿（按机器 + marker 持久化，重启不重判）。
+    var smartFilterBook = SmartFilterBook() {
+        didSet {
+            guard smartFilterBook != oldValue, !Self.isDebugState, !debugFrozen else { return }
+            if let data = smartFilterBook.encodeData() {
+                defaults.set(data, forKey: Self.smartFilterBookKey)
+            }
+        }
+    }
+    private static let smartFilterBookKey = "smartFilterBook"
+    let smartFilter: SmartFilterSettings
+    private(set) var smartFilterWindow: SmartFilterWindowController!
+    let smartClassifier: any SmartFilterClassifying
+    var smartFilterInFlight: [String: (host: HostRef, marker: String)] = [:]
+    var smartFilterTasks: [String: Task<Void, Never>] = [:]
+    var smartFilterFailed: Set<String> = []
     private let defaults: UserDefaults
     private let autoStart: Bool
 
@@ -106,9 +122,9 @@ final class MonitorStore: ObservableObject {
     var fileWatcher: OrcaFileWatcher?
     /// 上次本机读取以来收到的文件变化信号次数（只进日志，方便核对文件信号有没有到）。
     var fileSignals = 0
-    private var detector = ChangeDetector()
-    private var hosts: [HostRef: HostSnapshot] = [:]
-    private var hostOrder: [HostRef] = []
+    var detector = ChangeDetector()
+    var hosts: [HostRef: HostSnapshot] = [:]
+    var hostOrder: [HostRef] = []
     /// 面板关着期间内部数据变过、还没整理进 `panel`。
     private var panelDirty = false
     /// 控制「稍后提醒」过期清理：手里没提醒或事项集合没变时不查通知中心。
@@ -122,13 +138,18 @@ final class MonitorStore: ObservableObject {
     let hotKeys: HotKeySettings
     private(set) var recorder: HotKeyRecorderController!
 
-    init(autoStart: Bool = true, defaults: UserDefaults = .standard) {
+    init(autoStart: Bool = true, defaults: UserDefaults = .standard,
+         smartClassifier: (any SmartFilterClassifying)? = nil,
+         secretStore: (any SecretStoring)? = nil) {
         self.autoStart = autoStart
         self.defaults = defaults
         // 调试普通窗口（含不上屏截图 `--debug-shot`）从一开始就视为面板可见。
         isPanelVisible = autoStart && CommandLine.arguments.contains("--debug-window")
-        // 摆假数据截图或单测时绝不真发消息，也不碰真实 Orca 读全文。
+        // 摆假数据截图或单测时绝不真发消息，也不碰真实 Orca 读全文和真实钥匙串。
         let debugOrTest = Self.isDebugState || !autoStart
+        self.smartClassifier = smartClassifier ?? GeminiDecisionClient()
+        let resolvedSecrets: any SecretStoring = secretStore ?? (debugOrTest ? MemorySecretStore() : KeychainSecretStore())
+        self.smartFilter = SmartFilterSettings(defaults: defaults, secrets: resolvedSecrets)
         replies = debugOrTest ? ReplyCenter(sender: MessageSender(runner: DebugSendRunner())) : ReplyCenter()
         quick = QuickDispatchController(replies: replies, defaults: defaults)
         preview = AttentionPreviewController(reader: debugOrTest ? FullMessageReader(runner: DebugSendRunner()) : FullMessageReader())
@@ -148,6 +169,10 @@ final class MonitorStore: ObservableObject {
         if !Self.isDebugState, let saved = defaults.dictionary(forKey: Self.readUnreadKey) as? [String: [String]] {
             readUnread = ReadUnreadBook(encoded: saved)
         }
+        if !Self.isDebugState, let saved = defaults.data(forKey: Self.smartFilterBookKey),
+           let book = SmartFilterBook.decodeData(saved) {
+            smartFilterBook = book
+        }
         reminderGate = ReminderCheckGate(hasReminders: autoStart && notifier.isAvailable)
         let initialToken = reminderGate.version
         notifier.onPermission = { [weak self] ok in
@@ -162,6 +187,8 @@ final class MonitorStore: ObservableObject {
         Navigator.log = { AppLog.info($0) }
         if autoStart { notifier.setUp() }
         recorder = HotKeyRecorderController(settings: hotKeys)
+        smartFilterWindow = SmartFilterWindowController(settings: smartFilter)
+        smartFilter.onActiveChange = { [weak self] in self?.handleSmartFilterStateChange() }
         press = { [weak self] in self?.toggleQuickDispatch() }
         setUpMessaging()
         if autoStart {
@@ -212,7 +239,15 @@ final class MonitorStore: ObservableObject {
         if !hostOrder.contains(host.host) { hostOrder.append(host.host) }
         if !host.isLoading { hostTimings[host.host.key] = host.elapsed }
         if host.reachable && !host.isLoading { archive.prune(seen: host.bots) }
-        if host.reachable && !host.isLoading && !host.isStale { readUnread.prune(host: host) }
+        if host.reachable && !host.isLoading && !host.isStale {
+            readUnread.prune(host: host)
+            pruneSmartFilterState(host: host)
+            if smartFilter.isActive {
+                scheduleSmartFilterChecks(for: host)
+            }
+        } else if !host.reachable {
+            cancelSmartFilterTasks(for: host.host)
+        }
         let oldLoaded = hasLoadedOnce, oldLocalDown = localDown
         let nextLoaded = host.host == .local ? true : hasLoadedOnce
         let nextLocalDown = host.host == .local ? !host.reachable : localDown
@@ -237,7 +272,9 @@ final class MonitorStore: ObservableObject {
         if quick.isShown { quick.updateBots(allBots) }
         debugClickIfAsked()
         if host.reachable && !host.isLoading { dropStaleReminders() }
-        let events = detector.process(host: host)
+        let events = detector.process(host: host,
+                                      pendingUnread: pendingUnreadMarkers(for: host.host),
+                                      filteredUnread: filteredUnreadMarkers(for: host.host))
         if notificationsOn {
             for e in events { notifier.post(e) }
         }
@@ -248,6 +285,7 @@ final class MonitorStore: ObservableObject {
     func clearRemoteHosts() {
         let removed = Set(hosts.keys.filter(\.isRemote)).union(hostOrder.filter(\.isRemote))
         for h in removed {
+            cancelSmartFilterTasks(for: h)
             hosts.removeValue(forKey: h)
             hostTimings.removeValue(forKey: h.key)
             _ = detector.process(host: .unreachable(h, elapsed: 0, error: ""))
@@ -263,10 +301,12 @@ final class MonitorStore: ObservableObject {
 
     private func buildPanel(now: Date = Date()) -> PanelModel {
         PanelModel.build(currentSnapshot(now: now), now: now, archive: archive,
-                         answered: replies.answeredKeys, readUnread: readUnread.markers)
+                         answered: replies.answeredKeys, readUnread: readUnread.markers,
+                         suppressedUnread: allSuppressedUnreadMarkers(),
+                         filtered: visibleFilteredItems())
     }
 
-    private func rebuildPanel() {
+    func rebuildPanel() {
         if isPanelVisible {
             let nextPanel = buildPanel()
             if nextPanel != panel {
@@ -286,7 +326,9 @@ final class MonitorStore: ObservableObject {
         if !panelDirty {
             c = (panel.working.count + panel.looseWorking.count, panel.attention.count)
         } else {
-            c = PanelModel.counts(currentSnapshot(), answered: replies.answeredKeys, readUnread: readUnread.markers)
+            c = PanelModel.counts(currentSnapshot(), answered: replies.answeredKeys,
+                                  readUnread: readUnread.markers,
+                                  suppressedUnread: allSuppressedUnreadMarkers())
         }
         menuBarModel.update(MenuBarStatus.make(loaded: hasLoadedOnce, localDown: localDown,
                                                busy: c.busy, waiting: c.waiting,

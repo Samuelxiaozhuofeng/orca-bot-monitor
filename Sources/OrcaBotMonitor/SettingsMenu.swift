@@ -1,12 +1,14 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import OrcaMonitorCore
 
-/// 右上角齿轮：不常动的设置都收在这里（刷新频率、通知、开机自启、退出）。
+/// 右上角齿轮：不常动的设置都收在这里（刷新频率、通知、智能过滤、开机自启、退出）。
 struct SettingsMenu: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var login: LoginItemModel
     @ObservedObject var hotKeys: HotKeySettings
+    @ObservedObject var smartFilter: SmartFilterSettings
 
     var body: some View {
         Menu {
@@ -26,6 +28,14 @@ struct SettingsMenu: View {
             }
             Toggle("开机自动启动", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
             Toggle("菜单栏图标旁显示数字", isOn: $store.showMenuBarCounts)
+            Divider()
+            Toggle("智能过滤", isOn: $smartFilter.isEnabled)
+                .disabled(!smartFilter.hasKey)
+            Text(smartFilter.hasKey ? "Gemini 钥匙：已设置" : "Gemini 钥匙：未设置（保存钥匙后可打开）")
+            if let err = smartFilter.lastError {
+                Text("⚠︎ 最近出错（\(SmartFilterTime.stamp(err.at))）：\(Summary.oneLine(err.message, max: 55))")
+            }
+            Button("智能过滤设置…") { store.smartFilterWindow.show() }
             Divider()
             Text("快速派活快捷键：\(hotKeys.combo.display)")
             if let p = hotKeys.problem { Text("⚠︎ " + p) }

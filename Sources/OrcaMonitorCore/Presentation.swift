@@ -43,6 +43,8 @@ public struct PanelModel: Sendable, Equatable {
     public var older: [BotStatus]
     /// 被你归档收起的空闲 bot（折叠；它有新动静会自动回到上面）
     public var archived: [BotStatus]
+    /// 最近被智能过滤自动收起的未读回复（面板底部折叠展示，方便主人抽查误判并点击跳转）
+    public var filtered: [FilteredUnreadItem] = []
     /// 连不上的远程机器，如「VPS 暂时连不上」
     public var unreachableNotes: [String]
     public var menuTitle: String
@@ -51,8 +53,11 @@ public struct PanelModel: Sendable, Equatable {
 
     /// answered：已在面板/通知里回答并发出的问题（`NeedsYouItem.answerKey`）；一件事的问题都答完了，卡片就收起。
     /// readUnread：已在本机标为已读的未读聊天标识（`UnreadChat.marker`）；全部标掉的 bot 不再显示未读卡片。
+    /// suppressedUnread：智能过滤判定中（pending）或已判为过滤（filter）的未读聊天标识；与 readUnread 同口径隐藏。
     public static func build(_ snap: MonitorSnapshot, now: Date = Date(), archive: ArchiveBook = ArchiveBook(),
-                             answered: Set<String> = [], readUnread: Set<String> = []) -> PanelModel {
+                             answered: Set<String> = [], readUnread: Set<String> = [],
+                             suppressedUnread: Set<String> = [],
+                             filtered: [FilteredUnreadItem] = []) -> PanelModel {
         var attention: [Attention] = []
         for item in snap.allNeedsYou where !(0..<item.askCount).allSatisfy({ answered.contains(item.answerKey($0)) }) {
             attention.append(Attention(id: "item|\(item.id)", kind: .needsYou,
@@ -61,9 +66,10 @@ public struct PanelModel: Sendable, Equatable {
                                        summary: item.summary, jump: item.jump, item: item,
                                        updatedAt: item.updatedAt))
         }
+        let hiddenUnread = readUnread.union(suppressedUnread)
         let bots = snap.allBots
         for bot in bots {
-            let unread = visibleUnread(for: bot, readUnread: readUnread)
+            let unread = visibleUnread(for: bot, readUnread: hiddenUnread)
             guard unread.show else { continue }
             let chats = unread.chats
             let summary = (chats.first?.summary ?? (bot.unreadChats.isEmpty ? bot.unreadSummary : nil))
@@ -97,19 +103,21 @@ public struct PanelModel: Sendable, Equatable {
         let loose = snap.allLooseWorkers.filter(\.isWorking)
         let busyCount = working.count + loose.count
         return PanelModel(attention: attention, working: working, looseWorking: loose, recent: recent,
-                          older: older, archived: archived, unreachableNotes: notes,
+                          older: older, archived: archived, filtered: filtered, unreachableNotes: notes,
                           menuTitle: menuTitle(busy: busyCount, waiting: attention.count,
                                                localDown: snap.hosts.first { $0.host == .local }?.reachable == false))
     }
 
     /// 只算「几个在干活、几件等你」（给菜单栏用），面板关着时不整理卡片文字也不做排序。
     public static func counts(_ snap: MonitorSnapshot, answered: Set<String> = [],
-                              readUnread: Set<String> = []) -> (busy: Int, waiting: Int) {
+                              readUnread: Set<String> = [],
+                              suppressedUnread: Set<String> = []) -> (busy: Int, waiting: Int) {
         let bots = snap.allBots
+        let hiddenUnread = readUnread.union(suppressedUnread)
         let needsYou = snap.allNeedsYou.filter { item in
             !(0..<item.askCount).allSatisfy { answered.contains(item.answerKey($0)) }
         }.count
-        let unread = bots.filter { visibleUnread(for: $0, readUnread: readUnread).show }.count
+        let unread = bots.filter { visibleUnread(for: $0, readUnread: hiddenUnread).show }.count
         let busy = bots.filter(\.isBusy).count + snap.allLooseWorkers.filter(\.isWorking).count
         return (busy: busy, waiting: needsYou + unread)
     }
