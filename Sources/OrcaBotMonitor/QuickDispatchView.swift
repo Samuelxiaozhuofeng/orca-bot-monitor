@@ -10,8 +10,16 @@ struct QuickDispatchView: View {
     var onSizeChange: (CGSize) -> Void = { _ in }
     /// 记录输入框文字区与发送按钮在 inputBox 内的实际布局范围（供自动化检查验证永不重叠）。
     var onInputFrames: ((CGRect?, CGRect?) -> Void)? = nil
+    /// 记录「它刚才说」引用区的范围与正文高度（供自动化检查验证展开、收起与可滚动）。
+    var onQuoteMetrics: ((CGRect?, CGFloat?, CGFloat?) -> Void)? = nil
     /// 展开列表的内容高度（超过可用高度时限制高度、可滚动）。
     @State private var listHeight: CGFloat = 0
+
+    private var effectiveListMaxHeight: CGFloat {
+        guard model.replyQuote != nil else { return model.listMaxHeight }
+        let reserved: CGFloat = model.quoteCollapsed ? 48 : (model.quoteMaxBodyHeight + 52)
+        return max(120, model.listMaxHeight - reserved)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -21,6 +29,23 @@ struct QuickDispatchView: View {
             case .bot: menuCard(selection: "b\(model.selected)") { botRows }
             case .destination: menuCard(selection: "d\(model.destinationIndex)") { destinationRows }
             case nil: EmptyView()
+            }
+            if let quote = model.replyQuote {
+                QuickReplyQuoteView(
+                    quote: quote,
+                    collapsed: model.quoteCollapsed,
+                    maxBodyHeight: model.quoteMaxBodyHeight,
+                    onToggle: {
+                        model.toggleQuoteCollapsed()
+                        model.requestFocus()
+                    },
+                    onMetricsChange: { contentH, visibleH in
+                        onQuoteMetrics?(nil, contentH, visibleH)
+                    }
+                )
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .local) } action: { rect in
+                    onQuoteMetrics?(rect, nil, nil)
+                }
             }
             inputBox
             note
@@ -38,6 +63,11 @@ struct QuickDispatchView: View {
         .onAppear { model.requestFocus() }
         .onChange(of: model.selected) { model.requestFocus() }
         .onChange(of: model.text) { model.edited() }
+        .onChange(of: model.replyQuote) {
+            if model.replyQuote == nil {
+                onQuoteMetrics?(.zero, 0, 0)
+            }
+        }
     }
 
     private var header: some View {
@@ -107,7 +137,7 @@ struct QuickDispatchView: View {
                         }
                     }
             }
-            .frame(height: min(max(listHeight, 1), model.listMaxHeight))
+            .frame(height: min(max(listHeight, 1), effectiveListMaxHeight))
             .onChange(of: selection) { withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(selection) } }
             .onAppear { proxy.scrollTo(selection) }
         }

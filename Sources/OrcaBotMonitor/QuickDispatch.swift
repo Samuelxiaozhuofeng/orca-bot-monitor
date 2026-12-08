@@ -76,6 +76,8 @@ struct QuickDispatchPreselect: Equatable {
     var sessionId: String?
     /// 对话一览到达前、或这段对话不在最近 4 段里时显示的短标题。
     var fallbackTitle: String
+    /// AI 刚才的回复内容（优先复用浮卡已拿到的全文，否则退回摘要/最后一句）；nil 表示不指定，按机器人已有预览回退。
+    var replyQuote: String? = nil
 }
 
 /// 浮在最上层、不抢走当前 App 前台的小窗（像聚焦搜索那样）。
@@ -121,6 +123,10 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
     /// 最近一次布局后输入框文字区与发送按钮在 inputBox 坐标系里的位置（供自动化检查验证永不重叠）。
     private(set) var inputTextFrame: CGRect = .zero
     private(set) var sendButtonFrame: CGRect = .zero
+    /// 最近一次布局后「它刚才说」引用区的范围与正文滚动度量（供自动化检查验证高度与可滚动）。
+    private(set) var quoteFrame: CGRect = .zero
+    private(set) var quoteContentHeight: CGFloat = 0
+    private(set) var quoteVisibleBodyHeight: CGFloat = 0
     var panelFrame: NSRect { panel?.frame ?? .zero }
     var visibleScreenFrame: NSRect? { visibleArea }
     var inputScrollView: QuickInputScrollView? { Self.findSubview(QuickInputScrollView.self, in: panel?.contentView) }
@@ -158,6 +164,7 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
                     visibleArea = v
                     anchorTop = QuickPanelPlacement.anchorTop(in: v)
                     model.listMaxHeight = QuickPanelPlacement.listMaxHeight(in: v)
+                    model.quoteMaxBodyHeight = QuickPanelPlacement.quoteMaxBodyHeight(in: v)
                 }
                 place()
                 schedulePlace()
@@ -199,6 +206,18 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
             place()
             view.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        place()
+        view.layoutSubtreeIfNeeded()
+    }
+
+    /// 异步版离屏布局收敛：挂起而非同步阻塞主线程，避免并行单测互相挤占主线程。
+    func settleOffscreenLayoutAsync() async {
+        guard let p = panel, let view = p.contentView else { return }
+        for _ in 0..<4 {
+            place()
+            view.layoutSubtreeIfNeeded()
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
         place()
         view.layoutSubtreeIfNeeded()
@@ -282,6 +301,12 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
                                                                  guard let self else { return }
                                                                  if let textRect { self.inputTextFrame = textRect }
                                                                  if let buttonRect { self.sendButtonFrame = buttonRect }
+                                                             },
+                                                             onQuoteMetrics: { [weak self] frame, contentH, visibleH in
+                                                                 guard let self else { return }
+                                                                 if let frame { self.quoteFrame = frame }
+                                                                 if let contentH { self.quoteContentHeight = contentH }
+                                                                 if let visibleH { self.quoteVisibleBodyHeight = visibleH }
                                                              }))
         // 禁止 NSHostingView 在布局期间自动改窗口尺寸：关闭 sizingOptions 并用普通 NSView 包裹，
         // 彻底切断 NSHostingView.windowDidLayout 自动改窗路径，改由 schedulePlace() 在布局外统一按顶边定位。
@@ -365,6 +390,11 @@ enum QuickPanelPlacement {
 
     /// 展开列表最多多高：顶边以下的可用高度减去面板其余部分（标题、选择行、输入框、提示约 240），至少 120。
     static func listMaxHeight(in visible: NSRect) -> CGFloat { max(120, visible.height * 0.85 - 240) }
+
+    /// 引用区正文默认最多展示约 6～8 行高度（约 150pt），小屏按屏幕高度适当收敛，更长在区内滚动。
+    static func quoteMaxBodyHeight(in visible: NSRect) -> CGFloat {
+        min(150, max(90, floor(visible.height * 0.25)))
+    }
 
     static func frame(size: NSSize, visible: NSRect, top: CGFloat) -> NSRect {
         let w = min(size.width, visible.width), h = min(size.height, visible.height)
