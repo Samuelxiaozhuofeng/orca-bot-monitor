@@ -41,10 +41,10 @@ final class QuickDispatchModel: ObservableObject {
 
     @Published private(set) var bots: [BotStatus] = []
     @Published private(set) var selected = 0
-    @Published private(set) var menu: Menu?
+    @Published var menu: Menu?
     @Published private(set) var destinationIndex = 0
     /// 「＋新对话」由谁来当这个 bot；只在目的地是新对话时有意义，离开新对话就回到「它自己」。
-    @Published private(set) var helper: DispatchHelper = .itself
+    @Published var helper: DispatchHelper = .itself
     /// 当前 bot 的对话一览（异步加载；没到或失败时为 nil，只是没有「接着聊」）。
     @Published private(set) var chats: ChatList?
     @Published var text = ""
@@ -84,12 +84,18 @@ final class QuickDispatchModel: ObservableObject {
         self.defaults = defaults; self.preferNewChat = preferNewChat
     }
 
-    /// 排序：上次派过活的在最前，其余本机按最近活动、远程在后。传了 `preselect` 时直接选中该机器人与对话。
+    /// 排序：上次派过活的在最前，其余本机按最近活动、远程在后。传了 `preselect` 时直接选中该机器人与对话；
+    /// 无预选但还有未发出草稿时，按机器人编号保持关掉前选中的机器人、对话与模型不变。
     func load(_ all: [BotStatus], preselect: QuickDispatchPreselect? = nil) {
         focusRequest += 1
         // 上一条还在发：保持「正在发」的样子，不重置、不能再发，免得同一件事发两条、回执串到新输入上。
         if isSending { return }
         generation += 1
+        let prevBot = current
+        let prevDest = destination
+        let prevHelper = helper
+        let hasDraft = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
         var list = sortedBots(all)
         var targetIndex = 0
         if let p = preselect {
@@ -103,6 +109,11 @@ final class QuickDispatchModel: ObservableObject {
         bots = list
         // 误关不丢字：只保留未发出的草稿，只在发送成功时清空。
         phase = .editing
+        if preselect == nil, hasDraft, let prevBot,
+           let keptIndex = list.firstIndex(where: { $0.id == prevBot.id }) {
+            restoreDraftSelection(at: keptIndex, destination: prevDest, helper: prevHelper)
+            return
+        }
         pickBot(targetIndex, force: true)
         if let p = preselect {
             applyPreselect(p)
@@ -208,100 +219,6 @@ final class QuickDispatchModel: ObservableObject {
         }
         if bot.host.isRemote, destination == .home { return "VPS 上的机器人暂时只能发到主对话或已有对话。" }
         return nil
-    }
-
-    /// 选第 i 个机器人（⌥数字、点机器人列表）。
-    func select(_ i: Int) {
-        noteActivity()
-        guard !isSending else { return }
-        pickBot(i)
-    }
-
-    /// 点对话列表里的某一行：选到哪就是哪；选「＋新对话」时列表留着，方便接着 ←→ 挑模型。
-    func pickDestination(_ i: Int) {
-        noteActivity()
-        guard !isSending, destinations.indices.contains(i) else { return }
-        setDestination(i)
-        if destination != .newChat { menu = nil }
-    }
-
-    /// 点顶部的「机器人 ▾」/「对话 ▾」：展开或收起那个列表。
-    func toggleMenu(_ m: Menu) {
-        noteActivity()
-        guard !isSending else { return }
-        menu = menu == m ? nil : m
-    }
-
-    /// 换「＋新对话」用的模型（首尾相接）；只在目的地是新对话时有效。
-    func cycleModel(_ step: Int) {
-        guard !isSending, destination == .newChat else { return }
-        let all = DispatchHelper.allCases
-        helper = all[wrap((all.firstIndex(of: helper) ?? 0) + step, all.count)]
-        clearNotice()
-    }
-
-    /// 换机器人（首尾相接）：目的地回到默认、模型回到它自己、列表收起，已写的字保留。
-    func cycleBot(_ step: Int) {
-        guard !isSending, !bots.isEmpty else { return }
-        pickBot(wrap(selected + step, bots.count))
-    }
-
-    /// 键位（主人已拍板，见 AGENTS.md）：
-    /// - ←→：对话列表开着且选中「＋新对话」时挑模型；否则输入框空着时换机器人，有字时留给光标。
-    /// - Tab / ⇧Tab 任何时候换机器人；⌥数字直达第 N 个。
-    /// - ↑↓：机器人列表开着时在里面移动；对话列表开着时切换对话；列表关着时若输入为多行则留给光标上下移动，否则换对话（↓ 展开并移到下一项，↑ 只展开）。
-    /// - ↵：列表开着只收起列表；关着才发出。⌘↵ 任何时候直接开新对话发出。
-    /// - Esc：列表开着先收列表，否则关面板。
-    func handle(_ key: QuickKey) -> QuickKeyResult {
-        noteActivity()
-        if isSending {
-            switch key {
-            case .escape: return .close
-            case .enter, .commandEnter: return .handled
-            default: return text.isEmpty ? .handled : .passThrough
-            }
-        }
-        switch key {
-        case .left, .right:
-            let step = key == .left ? -1 : 1
-            if menu == .destination, destination == .newChat { cycleModel(step); return .handled }
-            guard text.isEmpty else { return .passThrough }
-            cycleBot(step)
-        case .tab(let back): cycleBot(back ? -1 : 1)
-        case .option(let n): select(n - 1)
-        case .up, .down:
-            let step = key == .up ? -1 : 1
-            if menu == .bot {
-                cycleBot(step)
-                menu = .bot
-            } else if menu == .destination {
-                setDestination(wrap(destinationIndex + step, destinations.count))
-            } else if isInputMultiline {
-                return .passThrough
-            } else {
-                menu = .destination
-                if key == .down { setDestination(wrap(destinationIndex + 1, destinations.count)) }
-                clearNotice()
-            }
-        case .enter:
-            if menu != nil { menu = nil; return .handled }
-            return .submit(forceNew: false)
-        case .commandEnter:
-            menu = nil
-            return .submit(forceNew: true)
-        case .escape:
-            if menu != nil { menu = nil; return .handled }
-            return .close
-        }
-        return .handled
-    }
-
-    /// 打字了：列表收起，「已发给…」的提示让位给新的一句。
-    func edited() {
-        guard !text.isEmpty else { return }
-        noteActivity()
-        menu = nil
-        clearNotice()
     }
 
     /// 发出去。正在发时再按回车不理会。防重发（见 AGENTS.md）：
@@ -414,8 +331,38 @@ final class QuickDispatchModel: ObservableObject {
         }
     }
 
+    /// 误关后仍有草稿：保持原机器人、原对话与模型不变，并异步刷新该机器人的对话一览（晚到时不重置已选对话）。
+    private func restoreDraftSelection(at index: Int, destination prevDest: DispatchDestination, helper prevHelper: DispatchHelper) {
+        selected = index
+        menu = nil
+        userChangedDestination = false
+        switch prevDest {
+        case .home:
+            pinnedChat = nil
+            pinnedBotId = nil
+            destinationIndex = 0
+            helper = .itself
+        case .newChat:
+            pinnedChat = nil
+            pinnedBotId = nil
+            if let newIdx = destinations.firstIndex(of: .newChat) {
+                destinationIndex = newIdx
+                helper = prevHelper
+            } else {
+                destinationIndex = defaultDestinationIndex
+                helper = .itself
+            }
+        case .chat(let cid, let title):
+            pinnedChat = (cid, title)
+            pinnedBotId = current?.id
+            destinationIndex = destinationIndex(chatId: cid) ?? defaultDestinationIndex
+            helper = .itself
+        }
+        reloadChatsForCurrentBot()
+    }
+
     /// 换 bot：目的地回到默认（能开新对话就是新对话，否则主对话）、模型回到它自己、列表收起，重新读它的对话一览（旧的晚到结果丢弃）。
-    private func pickBot(_ i: Int, force: Bool = false) {
+    func pickBot(_ i: Int, force: Bool = false) {
         guard bots.indices.contains(i) || (force && bots.isEmpty) else { return }
         let changed = i != selected || force
         selected = bots.isEmpty ? 0 : i
@@ -426,6 +373,10 @@ final class QuickDispatchModel: ObservableObject {
         destinationIndex = defaultDestinationIndex
         helper = .itself
         chats = nil
+        reloadChatsForCurrentBot()
+    }
+
+    private func reloadChatsForCurrentBot() {
         chatRequest += 1
         guard let bot = current, let loader = chatLoader else { return }
         let ticket = chatRequest
@@ -454,9 +405,13 @@ final class QuickDispatchModel: ObservableObject {
                 destinationIndex = 0
             } else if let idx = destinationIndex(chatId: cid) {
                 destinationIndex = idx
+            } else if !destinations.indices.contains(destinationIndex) {
+                destinationIndex = defaultDestinationIndex
             }
         } else if let idx = destinations.firstIndex(of: prevDest) {
             destinationIndex = idx
+        } else if !destinations.indices.contains(destinationIndex) {
+            destinationIndex = defaultDestinationIndex
         }
     }
 
@@ -468,7 +423,7 @@ final class QuickDispatchModel: ObservableObject {
     }
 
     /// 换对话；离开「＋新对话」时模型回到它自己（模型只属于新对话）。
-    private func setDestination(_ i: Int) {
+    func setDestination(_ i: Int) {
         guard destinations.indices.contains(i) else { return }
         userChangedDestination = true
         destinationIndex = i
@@ -477,12 +432,10 @@ final class QuickDispatchModel: ObservableObject {
     }
 
     /// 主人动了选项：出错说明和「已发给…」都让位（发完的提示也就不会再自动关小窗）。
-    private func clearNotice() {
+    func clearNotice() {
         switch phase {
         case .failed, .sent: phase = .editing
         default: break
         }
     }
-
-    private func wrap(_ i: Int, _ n: Int) -> Int { n == 0 ? 0 : ((i % n) + n) % n }
 }

@@ -130,7 +130,7 @@ final class MonitorStore: ObservableObject {
         // 摆假数据截图或单测时绝不真发消息，也不碰真实 Orca 读全文。
         let debugOrTest = Self.isDebugState || !autoStart
         replies = debugOrTest ? ReplyCenter(sender: MessageSender(runner: DebugSendRunner())) : ReplyCenter()
-        quick = QuickDispatchController(replies: replies)
+        quick = QuickDispatchController(replies: replies, defaults: defaults)
         preview = AttentionPreviewController(reader: debugOrTest ? FullMessageReader(runner: DebugSendRunner()) : FullMessageReader())
         preview.setPanelVisible(isPanelVisible)
         var press: () -> Void = {}

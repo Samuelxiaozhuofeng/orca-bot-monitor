@@ -354,7 +354,7 @@ struct QuickDispatchTests {
     func multilineWrapNoButtonOverlapAndPanelGrows() {
         _ = NSApplication.shared
         let replies = ReplyCenter(sender: MessageSender(runner: DebugSendRunner()))
-        let quick = QuickDispatchController(replies: replies)
+        let quick = QuickDispatchController(replies: replies, defaults: UserDefaults(suiteName: "test.qd.ctrl.\(UUID())")!)
         quick.show(bots: bots, offscreen: true)
         defer { quick.close(reason: "单测结束") }
         quick.settleOffscreenLayout()
@@ -413,7 +413,7 @@ struct QuickDispatchTests {
     func draftPreservedAcrossReopenAndClearedOnSuccess() async {
         _ = NSApplication.shared
         let replies = ReplyCenter(sender: MessageSender(runner: DebugSendRunner()))
-        let quick = QuickDispatchController(replies: replies)
+        let quick = QuickDispatchController(replies: replies, defaults: UserDefaults(suiteName: "test.qd.ctrl.\(UUID())")!)
         quick.show(bots: bots, offscreen: true)
         let m = quick.model
 
@@ -494,5 +494,126 @@ struct QuickDispatchTests {
         m.inputWrapped = true
         #expect(m.handle(.up) == .passThrough && m.menu == nil)
         #expect(m.handle(.down) == .passThrough && m.menu == nil)
+    }
+
+    @Test("有草稿时误关再开：按机器人编号保持原机器人、旧对话或新对话模型；列表重排和对话一览晚到也不重置；机器人真没了才退回默认")
+    func draftPreservesBotDestinationAndModelAcrossReopen() async {
+        let suite = UserDefaults(suiteName: "test.qd.preserve.\(UUID())")!
+        let m = QuickDispatchModel(defaults: suite, preferNewChat: true)
+        var chatLists: [String: ChatList] = [
+            "甲": list("甲的话题"),
+            "乙": list("旧话题一", "旧话题二"),
+            "丙": list("丙的话题"),
+        ]
+        var chatDelay: TimeInterval = 0
+        m.chatLoader = { bot in
+            if chatDelay > 0 { try? await Task.sleep(nanoseconds: UInt64(chatDelay * 1e9)) }
+            return chatLists[bot.name]
+        }
+
+        // 1. 切到非默认机器人「乙」，选旧对话「旧话题二」，写草稿；关掉期间机器人顺序变化 + 对话一览异步晚到且顺序变化
+        m.load(bots)
+        await wait(0.05)
+        _ = m.handle(.right)
+        await wait(0.05)
+        #expect(m.current?.name == "乙" && m.destination == .newChat)
+        _ = m.handle(.down) // 展开并移到「旧话题一」
+        _ = m.handle(.down) // 移到「旧话题二」
+        _ = m.handle(.enter)
+        #expect(m.destination == .chat(id: "id-旧话题二", title: "旧话题二"))
+        m.text = "还没写完的派活"
+
+        // 重排机器人顺序（丙最前、甲第二、乙最后），且对话一览异步晚到并把旧话题二调到前面且改名
+        let reordered = [Self.localBot("丙", ago: 0), Self.localBot("甲", ago: 5), Self.localBot("乙", ago: 30)]
+        chatDelay = 0.15
+        chatLists["乙"] = ChatList(
+            homeId: "home",
+            homeAsked: "整理文件",
+            recent: [
+                ChatSummary(id: "id-新来对话", title: "新来对话", lastActivity: nil),
+                ChatSummary(id: "id-旧话题二", title: "旧话题二（已改名）", lastActivity: nil),
+                ChatSummary(id: "id-旧话题一", title: "旧话题一", lastActivity: nil),
+            ]
+        )
+        m.load(reordered)
+        #expect(m.current?.name == "乙")
+        #expect(m.destination == .chat(id: "id-旧话题二", title: "旧话题二"))
+        #expect(m.text == "还没写完的派活")
+        // 等晚到的对话一览回来后，依然对位到「旧话题二」，不被重置成默认新对话或主对话
+        await wait(0.25)
+        #expect(m.current?.name == "乙")
+        #expect(m.destination == .chat(id: "id-旧话题二", title: "旧话题二（已改名）"))
+
+        // 2. 新对话 + 自定义模型（Haiku）+ 草稿：重开且对话一览晚到，仍保持原机器人、新对话和模型
+        _ = m.handle(.up)   // 展开列表
+        while m.destination != .newChat { _ = m.handle(.up) }
+        _ = m.handle(.right); _ = m.handle(.right) // 它自己 -> opus -> haiku
+        _ = m.handle(.enter)
+        #expect(m.destination == .newChat && m.helper == .haiku)
+        m.load(bots)
+        #expect(m.current?.name == "乙" && m.destination == .newChat && m.helper == .haiku)
+        await wait(0.25)
+        #expect(m.current?.name == "乙" && m.destination == .newChat && m.helper == .haiku)
+
+        // 3. 主对话 + 草稿（preferNewChat 开启时）：重开也保持主对话，不跳回新对话
+        m.pickDestination(0)
+        #expect(m.destination == .home)
+        m.load(reordered)
+        #expect(m.current?.name == "乙" && m.destination == .home)
+        await wait(0.25)
+        #expect(m.current?.name == "乙" && m.destination == .home)
+
+        // 4. 关闭期间原机器人「乙」真没了：退回默认机器人和默认目的地，但草稿不丢
+        m.load([Self.localBot("丙", ago: 0), Self.localBot("甲", ago: 5)])
+        #expect(m.current?.name == "丙" && m.destination == .newChat && m.helper == .itself)
+        #expect(m.text == "还没写完的派活")
+    }
+
+    @Test("无草稿时重开走默认（上次发给谁 + 默认目的地 + 它自己）；发送成功后重开也走默认")
+    func emptyDraftReopenUsesDefaultLogic() async {
+        let suite = UserDefaults(suiteName: "test.qd.empty.\(UUID())")!
+        let m = QuickDispatchModel(defaults: suite, preferNewChat: true)
+        m.load(bots)
+
+        // 给「乙」发一次（记住上次发给谁 = 乙）
+        _ = m.handle(.right)
+        #expect(m.current?.name == "乙")
+        m.text = "发给乙"
+        #expect(await m.send(using: Spy().send))
+        #expect(m.text.isEmpty && m.current?.name == "乙" && m.destination == .newChat && m.helper == .itself)
+
+        // 无草稿时临时切到「丙」、主对话，关掉再开 → 回到默认的「乙」+ 新对话
+        _ = m.handle(.right)
+        m.pickDestination(0)
+        #expect(m.current?.name == "丙" && m.destination == .home)
+        m.load(bots)
+        #expect(m.current?.name == "乙" && m.destination == .newChat && m.helper == .itself)
+
+        // 只有空白也算无草稿 → 同样走默认
+        _ = m.handle(.right)
+        _ = m.handle(.up)
+        _ = m.handle(.right) // 选模型 opus
+        m.text = "   \n  "
+        m.load(bots)
+        #expect(m.current?.name == "乙" && m.destination == .newChat && m.helper == .itself)
+    }
+
+    @Test("有草稿但带明确预选（如卡片回复）重新打开时，以预选的机器人与对话为准")
+    func preselectOverridesDraftBotAndDestination() {
+        let suite = UserDefaults(suiteName: "test.qd.preselect.\(UUID())")!
+        let m = QuickDispatchModel(defaults: suite, preferNewChat: true)
+        m.load(bots)
+        _ = m.handle(.right); _ = m.handle(.right) // 切到「丙」
+        _ = m.handle(.up); _ = m.handle(.right)    // 新对话 + opus
+        _ = m.handle(.enter)
+        m.text = "之前没发完的草稿"
+        #expect(m.current?.name == "丙" && m.destination == .newChat && m.helper == .opus)
+
+        // 从卡片点「回复」打开，指定「乙」的特定对话 → 以预选为准
+        let pre = QuickDispatchPreselect(host: .local, botName: "乙", sessionId: "chat-reply-7", fallbackTitle: "未读回复")
+        m.load(bots, preselect: pre)
+        #expect(m.current?.name == "乙")
+        #expect(m.destination == .chat(id: "chat-reply-7", title: "未读回复"))
+        #expect(m.helper == .itself)
     }
 }

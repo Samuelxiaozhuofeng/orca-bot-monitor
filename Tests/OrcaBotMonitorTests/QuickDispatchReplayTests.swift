@@ -119,10 +119,10 @@ struct QuickDispatchReplayTests {
         let spy = Spy()
         spy.results = [uncertain(lostLaunch)]
         _ = await m.send(forceNew: true, using: spy.send)
-        m.load(bots)                                              // 关掉再呼出（草稿保留，重放记录也在）
-        #expect(m.text == "开一段" && m.destination == .home && m.unconfirmed != nil)
-        m.text = "开一段"
-        #expect(await m.send(using: spy.send))                  // 甲 › 主对话：身份不同，正常发
+        m.load(bots)                                              // 关掉再呼出（有草稿：原目的地和重放记录都保留）
+        #expect(m.text == "开一段" && m.destination == .newChat && m.unconfirmed != nil)
+        m.pickDestination(0)                                      // 切到主对话：身份不同，正常发
+        #expect(await m.send(using: spy.send))
         #expect(spy.calls[1].replay == nil && spy.calls[1].destination == .home)
         m.text = "开一段"
         #expect(await m.send(forceNew: true, using: spy.send))  // 甲 › 新对话：原样，重放
@@ -272,9 +272,8 @@ struct QuickDispatchReplayTests {
         spy.results = [uncertain()]
         _ = await m.send(using: spy.send)
         lists["甲"] = renamed
-        m.load(bots)                                              // 重开，对话一览里它改名了
+        m.load(bots)                                              // 重开，有草稿自动保持该对话，对话一览里它改名了
         await wait(0.05)
-        _ = m.handle(.down); _ = m.handle(.down); _ = m.handle(.enter)
         #expect(m.destination == .chat(id: "c", title: "新名"))
         m.text = "整理桌面"
         #expect(!(await m.send(using: spy.send)))                 // 仍是同一请求：拦住

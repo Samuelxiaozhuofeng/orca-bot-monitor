@@ -17,6 +17,10 @@ enum Theme {
     static let cardFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.52, da: 0.055)
     static let cardStroke = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.09, da: 0.10)
     static let chipFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.55, da: 0.08)
+    /// 快速派活下拉列表选中行：沿用深青品牌色系，浅色和深色下都一眼能认出。
+    static let rowSelectedFill = Color.dyn(0x204F5C, 0x5BA3B5, la: 0.13, da: 0.24)
+    static let rowSelectedStroke = Color.dyn(0x204F5C, 0x6BBBD0, la: 0.34, da: 0.50)
+    static let rowSelectedBar = Color.dyn(0x204F5C, 0x6BBBD0)
 
     static let brand = Color(nsColor: nsBrand)
     static let onBrand = Color.white

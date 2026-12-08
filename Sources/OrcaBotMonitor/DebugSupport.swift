@@ -74,6 +74,11 @@ extension AppDelegate {
                     case "tab": _ = m.handle(.tab(back: false))
                     case "enter": _ = m.handle(.enter)
                     case "esc": _ = m.handle(.escape)
+                    case "reopen":
+                        store.quick.close(reason: "调试模拟误关")
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                        store.openQuickDispatch(offscreen: offscreen)
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
                     default: if k.hasPrefix("opt"), let n = Int(k.dropFirst(3)) { _ = m.handle(.option(n)) }
                     }
                 }

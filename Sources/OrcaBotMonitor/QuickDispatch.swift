@@ -87,7 +87,7 @@ final class QuickPanel: NSPanel {
 /// 快速派活：在任何 App 里按快捷键弹出的小窗。键位见 QuickDispatchModel.handle；Esc 关闭。
 @MainActor
 final class QuickDispatchController: NSObject, NSWindowDelegate {
-    let model = QuickDispatchModel(preferNewChat: true)
+    let model: QuickDispatchModel
     private var panel: QuickPanel?
     private var hostingView: NSHostingView<QuickDispatchView>?
     private var keyMonitor: Any?
@@ -107,8 +107,9 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
     /// 本应用自己的点击（菜单栏图标、设置窗口等）：点在面板外也收起；点在面板里算主人动过面板。
     private var localClickMonitor: Any?
 
-    init(replies: ReplyCenter) {
+    init(replies: ReplyCenter, defaults: UserDefaults = .standard) {
         self.replies = replies
+        self.model = QuickDispatchModel(defaults: defaults, preferNewChat: true)
         super.init()
         model.chatLoader = { [replies] in await replies.chatList(for: $0) }
         model.onAutoClose = { [weak self] in self?.close(reason: "发完自动收起") }
