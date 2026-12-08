@@ -13,7 +13,9 @@ import OrcaMonitorCore
 /// - `--debug-hover=<名字>`：把「最近刚忙完」里这个 bot 的行摆成鼠标悬停的样子；`--debug-expand-archived`：展开「已归档」
 /// - `--debug-shot=<路径.png>`：在背后把面板画成图片然后退出：不激活应用、窗口不上屏、不用截屏权限
 ///   （同时带 `--debug-open-panel` / `--debug-open-settings` 时例外，那两个必须上屏）
-/// - `--debug-shot-target=quick|hotkey|preview`：`--debug-shot` 改存快速派活小条 / 快捷键设置小窗 / 悬停浮卡
+/// - `--debug-shot-target=quick|hotkey|preview|smart-filter`：`--debug-shot` 改存快速派活小条 / 快捷键设置小窗 / 悬停浮卡 / 智能过滤设置小窗
+/// - `--debug-smart-filter`：打开智能过滤设置小窗（可配 `--debug-smart-filter-key`、`--debug-smart-filter-error` 摆出已设钥匙和报错态）
+/// - `--debug-filtered`：配合 `--debug-state=`，摆出几条已过滤未读示例；`--debug-expand-filtered`：展开面板底部「已过滤 N 条」
 /// - `--debug-hover-card=unread|needs-you|<bot 名>`：摆出对应卡片的悬停全文浮卡；配合 `--debug-window --debug-shot=` 会把浮卡和面板并排合成一张图
 /// - `--debug-quick=<一句话>`：数据到齐后打开快速派活小条并填上这句（不发）；`--debug-quick-keys=down,right,…`：填字后再按这些键
 ///   （left/right/up/down/tab/enter/esc/opt<n>）；`--debug-quick-reopen`：填字后关掉再呼出（验草稿保留）；`--debug-quick-send`：（仅假数据）再按回车用假发送器发出；`--debug-hotkey`：打开快捷键设置小窗
@@ -37,6 +39,30 @@ extension AppDelegate {
             && !args.contains("--debug-open-panel") && !args.contains("--debug-open-settings")
         if let a = args.first(where: { $0.hasPrefix("--debug-state=") }) {
             DebugStates.apply(String(a.dropFirst("--debug-state=".count)), to: store)
+        }
+        if args.contains("--debug-filtered") {
+            let now = Date()
+            store.debugSeedFiltered([
+                FilteredUnreadItem(host: .local, botName: "代码助手", sessionId: "demo-f1", marker: "demo-f1@1",
+                                   summary: "我已经派了两个工人去施工，完成后汇报。", category: .progressUpdate,
+                                   confidence: 0.96, filteredAt: now.addingTimeInterval(-120)),
+                FilteredUnreadItem(host: .local, botName: "项目总管", sessionId: "demo-f2", marker: "demo-f2@1",
+                                   summary: "收到施工工人的汇报，已转给审查员继续看。", category: .internalOrFyi,
+                                   confidence: 0.93, filteredAt: now.addingTimeInterval(-420)),
+                FilteredUnreadItem(host: .remote("demo-vps"), botName: "云端助手", sessionId: "demo-f3", marker: "demo-f3@1",
+                                   summary: "定时巡检完成，一切正常，没有需要处理的。", category: .internalOrFyi,
+                                   confidence: 0.98, filteredAt: now.addingTimeInterval(-900)),
+            ])
+        }
+        if args.contains("--debug-smart-filter") {
+            if args.contains("--debug-smart-filter-key") {
+                _ = store.smartFilter.saveKey("debug-placeholder-only")
+                store.smartFilter.isEnabled = true
+            }
+            if args.contains("--debug-smart-filter-error") {
+                store.smartFilter.recordAPIError("判定超时（超过 3 秒）", at: Date().addingTimeInterval(-90))
+            }
+            afterLoaded { store.smartFilterWindow.show(offscreen: offscreen) }
         }
         if args.contains("--debug-window") {
             // 不给固定尺寸，让窗口跟面板自己的高度走，和菜单栏下拉时一致。
@@ -177,6 +203,8 @@ extension AppDelegate {
                     rep = store.quick.snapshot()
                 } else if target == "preview" {
                     rep = store.preview.snapshot()
+                } else if target == "smart-filter" {
+                    rep = store.smartFilterWindow.snapshot()
                 } else if hoverCard, let previewRep = store.preview.snapshot(),
                           let panelView = self?.debugWindow?.contentView {
                     panelView.layoutSubtreeIfNeeded()
@@ -450,6 +478,7 @@ enum DebugFlags {
     static let hoverBot: String? = CommandLine.arguments.first { $0.hasPrefix("--debug-hover=") }
         .map { String($0.dropFirst("--debug-hover=".count)) }
     static let expandArchived = CommandLine.arguments.contains("--debug-expand-archived")
+    static let expandFiltered = CommandLine.arguments.contains("--debug-expand-filtered")
     /// `--debug-expand-cards`：把等你拍板的卡片都摆成展开的样子。
     static let expandCards = CommandLine.arguments.contains("--debug-expand-cards")
 }

@@ -64,10 +64,18 @@ public struct UnreadChat: Hashable, Sendable {
     public var summary: String?
     public var updatedAt: Date?
     public var jump: JumpTarget
+    /// 机器人最后一句回复原文（来自 `worktree ps` 的 `lastAssistantMessage`，未截断；供智能过滤判断用）。
+    public var fullReply: String?
+    /// 这段聊天的标题（来自 `worktree ps`；供智能过滤判断用）。
+    public var chatTitle: String?
+    /// 叫醒这段对话的那条消息（来自 `worktree ps` 的 `prompt`；供智能过滤判断用）。
+    public var wakingPrompt: String?
 
-    public init(sessionId: String, marker: String, summary: String?, updatedAt: Date?, jump: JumpTarget) {
+    public init(sessionId: String, marker: String, summary: String?, updatedAt: Date?, jump: JumpTarget,
+                fullReply: String? = nil, chatTitle: String? = nil, wakingPrompt: String? = nil) {
         self.sessionId = sessionId; self.marker = marker; self.summary = summary
         self.updatedAt = updatedAt; self.jump = jump
+        self.fullReply = fullReply; self.chatTitle = chatTitle; self.wakingPrompt = wakingPrompt
     }
 }
 

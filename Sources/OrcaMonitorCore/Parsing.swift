@@ -106,6 +106,7 @@ public enum OrcaParser {
                 let since = date(a["stateStartedAt"])
                 let updated = date(a["updatedAt"]) ?? since ?? .distantPast
                 let said = text(a["lastAssistantMessage"])
+                let wakingPrompt = text(a["prompt"])
                 let chatTitle = text(activity["title"]) ?? text(a["taskTitle"]) ?? text(a["displayName"])
                 let unread = (activity["unread"] as? Bool) == true
 
@@ -131,7 +132,8 @@ public enum OrcaParser {
                         bot.unreadChats.append(UnreadChat(
                             sessionId: sid, marker: "\(sid)@\(stamp)",
                             summary: (said ?? chatTitle).map { Summary.oneLine($0, max: 80) }, updatedAt: updated,
-                            jump: .botChat(bot: name, chatId: sid, host: host, botId: botIds[name])))
+                            jump: .botChat(bot: name, chatId: sid, host: host, botId: botIds[name]),
+                            fullReply: said, chatTitle: chatTitle, wakingPrompt: wakingPrompt))
                         if updated >= (latestUnread[name]?.0 ?? .distantPast) {
                             latestUnread[name] = (updated, said ?? friendlyChatTitle(chatTitle))
                         }

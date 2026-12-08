@@ -307,3 +307,89 @@ struct FoldRow: View {
         }
     }
 }
+
+/// 面板里不显眼的「已过滤 N 条」折叠入口，点开可查看最近被智能过滤的未读回复，点一条直接跳到对应对话。
+struct FilteredUnreadSection: View {
+    let items: [FilteredUnreadItem]
+    let now: Date
+    @Binding var expanded: Bool
+    var topPadding: CGFloat = 10
+    let onSelect: (FilteredUnreadItem) -> Void
+    @State private var hoverHeader = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .font(.system(size: 10.5, weight: .medium))
+                    Text("已过滤 \(items.count) 条")
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
+                    Spacer()
+                }
+                .foregroundStyle(hoverHeader ? Theme.ink2 : Theme.ink3)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowHighlightStyle(hover: hoverHeader, radius: 7))
+            .onHover { hoverHeader = $0 }
+            .help(expanded ? "收起已过滤的未读回复" : "查看最近被智能过滤收起的未读回复（防误判）")
+
+            if expanded {
+                PanelCard {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                        if i > 0 { RowDivider() }
+                        FilteredUnreadRow(item: item, now: now) { onSelect(item) }
+                    }
+                }
+            }
+        }
+        .padding(.top, topPadding)
+    }
+}
+
+/// 「已过滤 N 条」展开后的单条记录：机器人名 + 判定类别 + 一句摘要；点一下跳到对应对话。
+struct FilteredUnreadRow: View {
+    let item: FilteredUnreadItem
+    let now: Date
+    let action: () -> Void
+
+    var body: some View {
+        PanelRow(help: "点一下，在 Orca 里打开这段对话", action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                GlyphTile(glyph: .forBot(item.botName))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(item.botName)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                        HostTag(host: item.host)
+                        Text(item.category.label)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Theme.ink2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.hairline))
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        TrailingNote(text: TimeText.ago(item.filteredAt, now: now))
+                    }
+                    Text(item.summary)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.ink2)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(minHeight: GlyphTile.size, alignment: .center)
+            }
+        }
+    }
+}
