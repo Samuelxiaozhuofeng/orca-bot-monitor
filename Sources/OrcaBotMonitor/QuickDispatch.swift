@@ -89,6 +89,7 @@ final class QuickPanel: NSPanel {
 final class QuickDispatchController: NSObject, NSWindowDelegate {
     let model = QuickDispatchModel(preferNewChat: true)
     private var panel: QuickPanel?
+    private var hostingView: NSHostingView<QuickDispatchView>?
     private var keyMonitor: Any?
     private let replies: ReplyCenter
     /// 关掉输入条后才失败、或开新对话的回执不对劲时，用通知告诉主人（标题、正文；不能悄悄丢）。
@@ -100,6 +101,8 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
     private var visibleArea: NSRect?
     private var anchorTop: CGFloat = 0
     private var placing = false
+    private var placeScheduled = false
+    private var measuredSize: CGSize = .zero
     private var clickMonitor: Any?
     /// 本应用自己的点击（菜单栏图标、设置窗口等）：点在面板外也收起；点在面板里算主人动过面板。
     private var localClickMonitor: Any?
@@ -150,6 +153,7 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
                     model.listMaxHeight = QuickPanelPlacement.listMaxHeight(in: v)
                 }
                 place()
+                schedulePlace()
             }
         }
         if offscreen { return }
@@ -183,8 +187,13 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
 
     /// 截图用：按当前内容重新量好尺寸，把面板画成图片（不需要上屏）。
     func snapshot() -> NSBitmapImageRep? {
-        place()
         guard let p = panel, let view = p.contentView else { return nil }
+        for _ in 0..<4 {
+            place()
+            view.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        place()
         // 记下按真实屏幕算出来的位置（面板没上屏，数值由同一套定位算法给出）。
         AppLog.info("快速派活位置（未上屏）：\(p.frame)，屏幕可见区 \(visibleArea ?? .zero)")
         view.layoutSubtreeIfNeeded()
@@ -193,17 +202,36 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
         return rep
     }
 
-    /// 按顶边定位，整块限制在屏幕可见区域内。
-    private func place() {
-        guard let p = panel, let v = visibleArea, let host = p.contentView, !placing else { return }
-        placing = true
-        defer { placing = false }
-        let frame = QuickPanelPlacement.frame(size: host.fittingSize, visible: v, top: anchorTop)
-        if frame != p.frame { p.setFrame(frame, display: true) }
+    /// 宿主视图的自动调窗选项（用于单测断言已关闭，防止布局循环）。
+    var hostingSizingOptions: NSHostingSizingOptions? { hostingView?.sizingOptions }
+    /// 宿主视图是否与窗口 contentView 解耦（外包容器，避免 NSHostingView.windowDidLayout 偷改窗口尺寸）。
+    var isHostingDetachedFromWindowRoot: Bool {
+        guard let p = panel, let host = hostingView else { return false }
+        return p.contentView !== host && host.superview === p.contentView
     }
 
-    /// 内容变高（对话一览补上、出现提示）时窗口会自己改尺寸：改完立刻按顶边重新摆好。
-    func windowDidResize(_ notification: Notification) { place() }
+    /// 把窗口尺寸重算合并到下一轮主循环，避免在 AppKit 布局期间同步改窗口 frame。
+    private func schedulePlace() {
+        guard panel != nil, visibleArea != nil, !placeScheduled else { return }
+        placeScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.placeScheduled = false
+            self.place()
+        }
+    }
+
+    /// 按顶边定位，整块限制在屏幕可见区域内。
+    private func place() {
+        guard let p = panel, let v = visibleArea, let host = hostingView, !placing else { return }
+        placing = true
+        defer { placing = false }
+        let fit = host.fittingSize
+        let w = measuredSize.width > 0 ? measuredSize.width : (fit.width > 0 ? fit.width : 600)
+        let h = measuredSize.height > 0 ? measuredSize.height : (fit.height > 0 ? fit.height : 160)
+        let frame = QuickPanelPlacement.frame(size: NSSize(width: w, height: h), visible: v, top: anchorTop)
+        if frame != p.frame { p.setFrame(frame, display: true) }
+    }
 
     private func makePanel() -> QuickPanel {
         let p = QuickPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
@@ -219,9 +247,24 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
         p.delegate = self
         let host = NSHostingView(rootView: QuickDispatchView(model: model,
                                                              submit: { [weak self] in self?.submit(forceNew: $0) },
-                                                             open: { [weak self] in self?.open($0) }))
-        host.sizingOptions = [.intrinsicContentSize]
-        p.contentView = host
+                                                             open: { [weak self] in self?.open($0) },
+                                                             onSizeChange: { [weak self] size in
+                                                                 guard let self else { return }
+                                                                 if abs(self.measuredSize.width - size.width) >= 0.5
+                                                                    || abs(self.measuredSize.height - size.height) >= 0.5 {
+                                                                     self.measuredSize = size
+                                                                     self.schedulePlace()
+                                                                 }
+                                                             }))
+        // 禁止 NSHostingView 在布局期间自动改窗口尺寸：关闭 sizingOptions 并用普通 NSView 包裹，
+        // 彻底切断 NSHostingView.windowDidLayout 自动改窗路径，改由 schedulePlace() 在布局外统一按顶边定位。
+        host.sizingOptions = []
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        hostingView = host
+        p.contentView = container
         return p
     }
 

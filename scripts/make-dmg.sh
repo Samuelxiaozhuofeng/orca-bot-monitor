@@ -1,11 +1,11 @@
 #!/bin/zsh
 # 打发版 dmg 安装包：Release 构建 → 组装 .app（复用 scripts/bundle-app.sh）→ 生成带「应用程序」快捷方式的 dmg 到 dist/。
-# 用法：scripts/make-dmg.sh [版本号，默认 0.1.0]
+# 用法：scripts/make-dmg.sh [版本号，默认 0.1.1]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP_NAME="Orca Bot 监控"
-SHORT_VERSION="${1:-${APP_VERSION:-0.1.0}}"
+SHORT_VERSION="${1:-${APP_VERSION:-0.1.1}}"
 SHORT_VERSION="${SHORT_VERSION#v}"
 DIST_DIR="dist"
 DMG_NAME="Orca-Bot-Monitor-${SHORT_VERSION}.dmg"

@@ -19,6 +19,7 @@ import OrcaMonitorCore
 ///   （left/right/up/down/tab/enter/esc/opt<n>）；`--debug-quick-send`：（仅假数据）再按回车用假发送器发出；`--debug-hotkey`：打开快捷键设置小窗
 /// - `--debug-expand-cards`：等你拍板的卡片都摆成展开的样子；`--debug-answer=<bot 名>`：（仅假数据）替你点它卡片的第一个选项
 /// - `--debug-send-fail`：假发送器一律回「发送失败」
+/// - `--debug-verify-expand`：全透明离屏自检（不激活、不露面）：悬停拍板浮卡 → 点「拍板」展开 → 收起 → 未读浮卡 → 快速派活展开收起，正常退出 0
 /// 摆假数据（`--debug-state=`）时，发消息走假的发送器，绝不会真的发给 bot。
 extension AppDelegate {
     @MainActor
@@ -160,6 +161,10 @@ extension AppDelegate {
                 }
             }
         }
+        if args.contains("--debug-verify-expand") {
+            runVerifyExpand()
+            return
+        }
         if args.contains("--debug-open-panel") {
             afterLoaded {
                 NSApp.activate(ignoringOtherApps: true)
@@ -167,6 +172,145 @@ extension AppDelegate {
                     Self.find(NSStatusBarButton.self, in: w.contentView)?.performClick(nil)
                 }
             }
+        }
+    }
+
+    /// 离屏透明自检：按真实 AppKit DisplayCycle 走一遍「悬停浮卡 → 点拍板展开 → 收起 → 未读浮卡 → 快速派活展开收起」，
+    /// 使用隔离的 MonitorStore（不碰真实偏好和快捷键）、不激活应用、窗口全透明且不拦截鼠标，用于验证不会触发布局循环崩溃。
+    @MainActor
+    private func runVerifyExpand() {
+        let suiteName = "debug.verify.\(UUID().uuidString)"
+        let store = MonitorStore(autoStart: false, defaults: UserDefaults(suiteName: suiteName)!)
+        // 防止测试期间真实鼠标移动提前关掉悬停浮卡
+        store.preview.closeDelay = 60
+        let now = Date()
+        let item = NeedsYouItem(
+            uid: "verify-1", questionKey: "q1", botName: "笔记助手", host: .local,
+            title: "摘要卡片默认用哪种样式？", summary: "两种排版都做好了，等你拍板。",
+            updatedAt: now.addingTimeInterval(-120), jump: .appOnly, chatId: "verify-chat-1",
+            fullText: "标准和简洁两种样式都已经实现并跑通测试，当前默认展示的是标准样式。\n\n你想让新建和已有视图默认用哪种？",
+            decisions: [Decision(prompt: "默认用哪种样式？", options: [
+                .init(label: "默认保持标准样式，简洁模式放在设置里可选", recommended: true),
+                .init(label: "默认改成简洁模式"),
+                .init(label: "第一次打开时弹出来让我选"),
+            ])]
+        )
+        let unreadBot = BotStatus(
+            name: "代码助手", host: .local, lastActivity: now.addingTimeInterval(-60), hasUnread: true,
+            unreadSummary: "新版本已通过全部检查。",
+            unreadChats: [UnreadChat(sessionId: "verify-unread", marker: "verify-unread@1",
+                                     summary: "新版本已通过全部检查。", updatedAt: now.addingTimeInterval(-60),
+                                     jump: .appOnly)]
+        )
+        var idleBot = BotStatus(name: "笔记助手", host: .local, lastActivity: now.addingTimeInterval(-600),
+                                lastSaid: "等待拍板。")
+        idleBot.homeWorktreeId = "folder:verify-home"
+        store.debugFreeze(hosts: [HostSnapshot(host: .local, reachable: true, bots: [unreadBot, idleBot], needsYou: [item])], loaded: true)
+        store.setPanelVisible(true)
+
+        let controller = NSHostingController(rootView: PanelView(store: store))
+        let panelWin = NSPanel(
+            contentRect: NSRect(x: 900, y: 200, width: PanelSize.width, height: 400),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false
+        )
+        panelWin.alphaValue = 0.001
+        panelWin.ignoresMouseEvents = true
+        panelWin.contentViewController = controller
+        panelWin.orderBack(nil)
+        debugWindow = panelWin
+
+        Task { @MainActor in
+            @MainActor func hideVisibleHelpers() {
+                for w in NSApp.windows where w is AttentionPreviewPanel || w is QuickPanel {
+                    w.alphaValue = 0.001
+                    w.ignoresMouseEvents = true
+                }
+            }
+            @MainActor func clickInPanel(x: CGFloat, y: CGFloat) {
+                let pt = NSPoint(x: x, y: y)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let e = NSEvent.mouseEvent(
+                        with: type, location: pt, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: panelWin.windowNumber, context: nil,
+                        eventNumber: 0, clickCount: 1, pressure: 1
+                    ) {
+                        panelWin.sendEvent(e)
+                    }
+                }
+            }
+
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            let initialH = panelWin.frame.height
+            let cardRect = NSRect(x: panelWin.frame.minX + Theme.gutter, y: panelWin.frame.maxY - 210,
+                                  width: PanelSize.width - Theme.gutter * 2, height: 110)
+
+            // 1. 悬停拍板卡片，浮出悬停预览卡（透明、不抢焦点）
+            if let needsCard = store.panel.attention.first(where: { $0.kind == .needsYou }) {
+                store.preview.showNow(needsCard, cardRect: cardRect, window: panelWin, offscreen: false)
+                hideVisibleHelpers()
+            }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+
+            // 2. 点击第一张拍板卡片的「拍板」按钮（触发 hideImmediately + 动画展开）
+            let h1 = panelWin.contentView?.bounds.height ?? initialH
+            clickInPanel(x: PanelSize.width - Theme.gutter - 45, y: h1 - 123)
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            let expandedH = panelWin.frame.height
+
+            // 3. 再次点击「收起」按钮
+            let h2 = panelWin.contentView?.bounds.height ?? expandedH
+            clickInPanel(x: PanelSize.width - Theme.gutter - 45, y: h2 - 123)
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            let collapsedH = panelWin.frame.height
+
+            // 4. 悬停未读卡片（会异步加载 Markdown 全文再变化高度），然后立即收起
+            var previewLoadedH: CGFloat = 0
+            if let unreadCard = store.panel.attention.first(where: { $0.kind == .unread }) {
+                store.preview.showNow(unreadCard, cardRect: cardRect, window: panelWin, offscreen: false)
+                hideVisibleHelpers()
+                for _ in 0..<40 where !store.preview.isLoaded {
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                previewLoadedH = store.preview.previewFrame.height
+                store.preview.hideImmediately()
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+
+            // 5. 打开快速派活小窗（离屏且不抢键盘焦点）并展开/收起对话列表
+            store.openQuickDispatch(offscreen: true)
+            let quickWin = NSApp.windows.first { $0 is QuickPanel }
+            if let quickWin {
+                quickWin.alphaValue = 0.001
+                quickWin.ignoresMouseEvents = true
+                quickWin.orderBack(nil)
+            }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            let quickClosedH = quickWin?.frame.height ?? 0
+            let quickTopBefore = quickWin?.frame.maxY ?? 0
+            _ = store.quick.model.handle(.down)
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            let quickOpenH = quickWin?.frame.height ?? 0
+            let quickTopOpen = quickWin?.frame.maxY ?? 0
+            _ = store.quick.model.handle(.escape)
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            let quickRestoredH = quickWin?.frame.height ?? 0
+            store.quick.close(reason: "自检结束")
+            try? await Task.sleep(nanoseconds: 200_000_000)
+
+            let panelOk = expandedH > initialH + 80 && collapsedH < expandedH - 40
+            let previewOk = previewLoadedH > 200
+            let quickOk = quickOpenH > quickClosedH + 40
+                && quickRestoredH < quickOpenH - 15
+                && abs(quickTopOpen - quickTopBefore) < 2
+            let ok = panelOk && previewOk && quickOk
+            fputs("VERIFY_EXPAND panel(\(initialH)->\(expandedH)->\(collapsedH)) preview(\(previewLoadedH)) quick(\(quickClosedH)->\(quickOpenH)->\(quickRestoredH) topDelta=\(abs(quickTopOpen - quickTopBefore))) ok=\(ok)\n", stderr)
+            panelWin.orderOut(nil)
+            panelWin.close()
+            UserDefaults.standard.removePersistentDomain(forName: suiteName)
+            exit(ok ? 0 : 2)
         }
     }
 

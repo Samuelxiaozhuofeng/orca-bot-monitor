@@ -7,6 +7,7 @@ struct QuickDispatchView: View {
     @ObservedObject var model: QuickDispatchModel
     let submit: (Bool) -> Void
     let open: (JumpTarget) -> Void
+    var onSizeChange: (CGSize) -> Void = { _ in }
     @FocusState private var focused: Bool
     /// 展开列表的内容高度（超过可用高度时限制高度、可滚动）。
     @State private var listHeight: CGFloat = 0
@@ -25,6 +26,11 @@ struct QuickDispatchView: View {
         }
         .padding(18)
         .frame(width: 600, alignment: .leading)
+        .onGeometryChange(for: CGSize.self) {
+            CGSize(width: ceil($0.size.width), height: ceil($0.size.height))
+        } action: { size in
+            onSizeChange(size)
+        }
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.background))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -99,10 +105,13 @@ struct QuickDispatchView: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 2) { rows }
                     .padding(6)
-                    .background(GeometryReader { g in Color.clear.preference(key: ListHeightKey.self, value: g.size.height) })
+                    .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { next in
+                        if abs(listHeight - next) >= 0.5 {
+                            listHeight = next
+                        }
+                    }
             }
             .frame(height: min(max(listHeight, 1), model.listMaxHeight))
-            .onPreferenceChange(ListHeightKey.self) { listHeight = $0 }
             .onChange(of: selection) { withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(selection) } }
             .onAppear { proxy.scrollTo(selection) }
         }
@@ -236,9 +245,4 @@ private struct StateDot: View {
     var body: some View {
         Circle().fill(bot.hasUnread ? Theme.rust : bot.isBusy ? Theme.green : Theme.ink3).frame(width: 7, height: 7)
     }
-}
-
-private struct ListHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
