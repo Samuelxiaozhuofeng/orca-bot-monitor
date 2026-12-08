@@ -117,6 +117,12 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
     /// 测试里不出窗口也能模拟「派活小窗开着」（验收在背后进行，不弹窗）。
     var testShown = false
     var isShown: Bool { panel?.isVisible == true || testShown }
+    /// 最近一次布局后输入框文字区与发送按钮在 inputBox 坐标系里的位置（供自动化检查验证永不重叠）。
+    private(set) var inputTextFrame: CGRect = .zero
+    private(set) var sendButtonFrame: CGRect = .zero
+    var panelFrame: NSRect { panel?.frame ?? .zero }
+    var visibleScreenFrame: NSRect? { visibleArea }
+    var inputScrollView: QuickInputScrollView? { Self.findSubview(QuickInputScrollView.self, in: panel?.contentView) }
 
     /// 快速派活小窗开着时，后台新刷到的数据照常同步过来（面板关着也不耽误它）。
     func updateBots(_ bots: [BotStatus]) {
@@ -185,21 +191,36 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// 截图用：按当前内容重新量好尺寸，把面板画成图片（不需要上屏）。
-    func snapshot() -> NSBitmapImageRep? {
-        guard let p = panel, let view = p.contentView else { return nil }
+    /// 离屏布局收敛：让 SwiftUI / AppKit 布局与窗口定位稳定下来（供截图和离屏单测共用）。
+    func settleOffscreenLayout() {
+        guard let p = panel, let view = p.contentView else { return }
         for _ in 0..<4 {
             place()
             view.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
         place()
+        view.layoutSubtreeIfNeeded()
+    }
+
+    /// 截图用：按当前内容重新量好尺寸，把面板画成图片（不需要上屏）。
+    func snapshot() -> NSBitmapImageRep? {
+        guard let p = panel, let view = p.contentView else { return nil }
+        settleOffscreenLayout()
         // 记下按真实屏幕算出来的位置（面板没上屏，数值由同一套定位算法给出）。
         AppLog.info("快速派活位置（未上屏）：\(p.frame)，屏幕可见区 \(visibleArea ?? .zero)")
-        view.layoutSubtreeIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: rep)
         return rep
+    }
+
+    private static func findSubview<T: NSView>(_ type: T.Type, in view: NSView?) -> T? {
+        guard let view else { return nil }
+        if let hit = view as? T { return hit }
+        for sub in view.subviews {
+            if let hit = findSubview(type, in: sub) { return hit }
+        }
+        return nil
     }
 
     /// 宿主视图的自动调窗选项（用于单测断言已关闭，防止布局循环）。
@@ -255,6 +276,11 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
                                                                      self.measuredSize = size
                                                                      self.schedulePlace()
                                                                  }
+                                                             },
+                                                             onInputFrames: { [weak self] textRect, buttonRect in
+                                                                 guard let self else { return }
+                                                                 if let textRect { self.inputTextFrame = textRect }
+                                                                 if let buttonRect { self.sendButtonFrame = buttonRect }
                                                              }))
         // 禁止 NSHostingView 在布局期间自动改窗口尺寸：关闭 sizingOptions 并用普通 NSView 包裹，
         // 彻底切断 NSHostingView.windowDidLayout 自动改窗路径，改由 schedulePlace() 在布局外统一按顶边定位。
