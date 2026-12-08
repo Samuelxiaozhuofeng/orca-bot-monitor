@@ -144,11 +144,14 @@ struct QuickDispatchView: View {
                         Text(rowTitle(d)).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 8)
                         if on && d == .newChat {
-                            Text("‹ 用 \(model.modelLabel) ›").font(.system(size: 13)).foregroundStyle(Theme.brand)
+                            Text("‹ 用 \(model.modelLabel) ›").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.rowSelectedBar)
                         } else if let p = model.preview(at: i), p.at != nil {
-                            Text(TimeText.ago(p.at)).font(.system(size: 11)).foregroundStyle(Theme.ink2)
+                            HStack(spacing: 5) {
+                                Text(TimeText.ago(p.at)).font(.system(size: 11, weight: .regular)).foregroundStyle(Theme.ink2)
+                                Text("✓").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.rowSelectedBar)
+                            }
                         } else if on {
-                            Text("✓").font(.system(size: 12)).foregroundStyle(Theme.ink2)
+                            Text("✓").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.rowSelectedBar)
                         }
                     }
                     if let p = model.preview(at: i) { previewLines(p) }
@@ -164,7 +167,7 @@ struct QuickDispatchView: View {
             if let you = p.you { Text("你：\(you)").lineLimit(1).truncationMode(.tail) }
             if let it = p.it { Text("它：\(it)").lineLimit(1).truncationMode(.tail) }
         }
-        .font(.system(size: 12)).foregroundStyle(Theme.ink2)
+        .font(.system(size: 12, weight: .regular)).foregroundStyle(Theme.ink2)
     }
 
     private func rowTitle(_ d: DispatchDestination) -> String {
@@ -178,10 +181,24 @@ struct QuickDispatchView: View {
     private func menuRow<L: View>(on: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
         Button { action(); model.requestFocus() } label: {
             HStack(spacing: 8) { label() }
-                .font(.system(size: 14)).foregroundStyle(Theme.ink)
-                .padding(.horizontal, 10).padding(.vertical, 6)
+                .font(.system(size: 14, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Theme.ink : Theme.ink2)
+                .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Theme.chipFill : Color.clear))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Theme.rowSelectedFill : Color.clear))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(on ? Theme.rowSelectedStroke : Color.clear, lineWidth: 1)
+                )
+                .overlay(alignment: .leading) {
+                    if on {
+                        Capsule()
+                            .fill(Theme.rowSelectedBar)
+                            .frame(width: 3)
+                            .padding(.vertical, 5)
+                            .padding(.leading, 3)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressDimStyle())
