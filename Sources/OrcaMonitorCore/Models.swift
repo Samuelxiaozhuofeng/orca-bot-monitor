@@ -90,6 +90,8 @@ public struct BotStatus: Hashable, Sendable, Identifiable {
     public var workingTitles: [String]
     /// 正在干活的那几段聊天的 id（快速派活据此判断主对话是不是在忙）。
     public var workingChatIds: Set<String> = []
+    /// 正在干活的聊天 id → 友好标题（保证追加话展示的对话名与实际发送对话严格对应）。
+    public var workingChatTitles: [String: String] = [:]
     /// bot 主页工作区的选择器（`worktree ps` 里 botHome 那个的 worktreeId，如 `folder:<id>`）；开新对话用。
     public var homeWorktreeId: String?
     public var workingSince: Date?

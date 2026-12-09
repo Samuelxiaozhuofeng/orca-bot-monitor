@@ -44,7 +44,7 @@ final class QuickDispatchModel: ObservableObject {
     static func vpsNoNewChat(_ dest: DispatchDestination) -> String {
         "VPS 上的机器人暂时不能开新对话，这句没有发出；按回车会发到「\(dest.shortLabel)」"
     }
-    static let unconfirmedBlocked = "上一次这句可能已经发出去了（没拿到 Orca 的确认），先去 Orca 看一眼；确实没有的话改一下这句话再发"
+    static let unconfirmedBlocked = SharedDispatcher.unconfirmedBlocked
     private static let lastKey = "quickDispatchLastBot"
 
     @Published private(set) var bots: [BotStatus] = []
@@ -81,8 +81,9 @@ final class QuickDispatchModel: ObservableObject {
     /// 每次换 bot 加一；晚到的对话一览只认最新那一次，免得显示到别的 bot 头上。
     private var chatRequest = 0
     private var sentSerial = 0
-    /// 上一次写了却没确认的那条请求（跨重新打开面板保留，App 退出即丢）。
-    private(set) var unconfirmed: UnconfirmedDispatch?
+    /// 与刘海动态岛共用的防重发发送器（只记一条「可能已发出」记录，App 退出即丢）。
+    let dispatcher: SharedDispatcher
+    var unconfirmed: UnconfirmedDispatch? { dispatcher.unconfirmed }
     /// 主人动过面板（按键、打字、点选）就加一；发完后 5 秒内动过就不自动关面板。
     private var activity = 0
     private let defaults: UserDefaults
@@ -94,8 +95,8 @@ final class QuickDispatchModel: ObservableObject {
     /// 默认选中「＋新对话」（应用里开着；老测试按「默认主对话」写的，不传就是关）。
     let preferNewChat: Bool
 
-    init(defaults: UserDefaults = .standard, preferNewChat: Bool = false) {
-        self.defaults = defaults; self.preferNewChat = preferNewChat
+    init(defaults: UserDefaults = .standard, preferNewChat: Bool = false, dispatcher: SharedDispatcher? = nil) {
+        self.defaults = defaults; self.preferNewChat = preferNewChat; self.dispatcher = dispatcher ?? SharedDispatcher()
     }
 
     /// 排序：上次派过活的在最前，其余本机按最近活动、远程在后。传了 `preselect` 时直接选中该机器人与对话；
@@ -288,37 +289,15 @@ final class QuickDispatchModel: ObservableObject {
                 phase = .editing
             }
         }
-        let target: DispatchIdentity.Target
-        switch dest {
-        case .home: target = .home(chatId: homeChatId)
-        case .newChat: target = .newChat
-        case .chat(let cid, _): target = .chat(id: cid)
-        }
-        let id = DispatchIdentity(host: bot.host.key, bot: bot.name, destination: target, helper: who, text: t)
-        var replay: DispatchReplay?
-        if let u = unconfirmed, u.identity == id {
-            guard let r = u.replay, !u.expired else {
-                let why = u.expired ? SendErrorText.describe(DispatchUncertain(launch: dest == .newChat, replay: u.replay, expired: true))
-                    : Self.unconfirmedBlocked
-                phase = .failed(bot: bot.name, why: why, canRetry: false, uncertain: u.expired)
-                return false
-            }
-            replay = r
-        }
         phase = .sending(bot: bot.name)
-        let result = await dispatch(DispatchRequest(message: t, bot: bot, destination: dest, helper: who,
-                                                    homeChatId: homeChatId, replay: replay))
+        let outcome = await dispatcher.send(text: t, bot: bot, destination: dest, helper: who,
+                                            homeChatId: homeChatId, using: dispatch)
         focusRequest += 1
-        switch result {
-        case .failure(let f):
-            if f.uncertain {
-                // 重放没拿到结果时保留原请求的重放 id，不会退成重新启动 / 重新发送。
-                unconfirmed = UnconfirmedDispatch(identity: id, replay: f.replay ?? replay, expired: f.expired)
-            }
-            phase = .failed(bot: bot.name, why: f.why, canRetry: !f.uncertain, uncertain: f.uncertain)
+        switch outcome {
+        case .failed(let why, let canRetry, let uncertain):
+            phase = .failed(bot: bot.name, why: why, canRetry: canRetry, uncertain: uncertain)
             return false
-        case .success(let receipt):
-            if unconfirmed?.identity == id { unconfirmed = nil }
+        case .sent(let receipt):
             defaults.set(bot.id, forKey: Self.lastKey)
             text = ""
             inputWrapped = false

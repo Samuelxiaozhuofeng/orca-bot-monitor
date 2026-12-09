@@ -18,9 +18,20 @@ struct IslandViewActions {
     func open(_ t: JumpTarget) { c?.open(t) }
     func markRead(_ p: NotchIsland.Page) { c?.markRead(p) }
     func reply(_ p: NotchIsland.Page) { c?.reply(p) }
+    func snoozeDecision() { c?.snoozeCurrentDecision() }
+    func selectTab(_ t: NotchIsland.Tab) { c?.selectTab(t) }
+    func toggleBusyRow(_ id: String) { c?.toggleBusyRow(id) }
+    func toggleRecentRow(_ id: String) { c?.toggleRecentRow(id) }
+    func dismissJustDone() { c?.dismissJustDone() }
+    func focusReplyInput(_ key: String) { c?.focusReplyInput(key) }
+    func updateReplyDraft(_ text: String, for key: String) { c?.updateReplyDraft(text, for: key) }
+    func submitReply(_ target: IslandReplyTarget) { _ = c?.submitReply(target) }
+    func undoReply(_ key: String) { c?.undoReply(key) }
+    func retryReply(_ key: String) { c?.retryReply(key) }
     func height(_ h: CGFloat) { c?.contentHeightChanged(h) }
     var busyCount: Int { c?.model.state.busy.count ?? 0 }
     var undoDelay: TimeInterval { c?.replies.undoDelay ?? 3 }
+    var replyUndoDelay: TimeInterval { c?.replyUndoDelay ?? 3 }
 }
 
 private struct IslandHeightKey: PreferenceKey {
@@ -38,13 +49,14 @@ struct NotchIslandRoot: View {
 
     var body: some View {
         let st = model.state
+        let visualMode: NotchIsland.Mode = ui.expanded ? expandedVisualMode(ui.activeTab) : ui.mode
         let shape = IslandShape(external: ui.isExternal, expanded: ui.expanded, banner: ui.mode == .decision && !ui.expanded)
         ZStack(alignment: .top) {
-            shape.fill(bodyFill(ui.mode))
-            shape.strokeBorder(edge(ui.mode), lineWidth: 1)
+            shape.fill(bodyFill(visualMode))
+            shape.strokeBorder(edge(visualMode), lineWidth: 1)
             VStack(spacing: 0) {
                 IslandWings(state: st, ui: ui)
-                if ui.mode == .decision && !ui.expanded, let p = ui.page { IslandBanner(text: p.questionText) }
+                if ui.mode == .decision && !ui.expanded, let p = ui.decisionResolved.page { IslandBanner(text: p.questionText) }
                 if ui.expanded { expandedBody(st) }
             }
             .frame(width: max(1, ui.contentWidth))
@@ -57,19 +69,52 @@ struct NotchIslandRoot: View {
         .animation(ui.reduceMotion ? .easeInOut(duration: 0.15) : nil, value: ui.expanded)
     }
 
-    @ViewBuilder private func expandedBody(_ st: NotchIsland) -> some View {
-        Group {
-            if let p = ui.page, ui.mode != .busy {
-                if p.isDecision {
-                    IslandDecisionCard(page: p, ui: ui, replies: replies, act: act)
-                } else {
-                    IslandUnreadCard(page: p, ui: ui, act: act)
-                }
-            } else {
-                IslandBusyCard(busy: st.busy, act: act)
-            }
+    private func expandedVisualMode(_ tab: NotchIsland.Tab) -> NotchIsland.Mode {
+        switch tab {
+        case .decision: return .decision
+        case .unread: return .unread
+        case .busy: return .busy
+        case .recent: return .justDone
         }
-        .padding(13)
+    }
+
+    @ViewBuilder private func expandedBody(_ st: NotchIsland) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            IslandTopTabs(
+                state: st,
+                activeTab: ui.activeTab,
+                decisionCountOverride: ui.decisionResolved.orphaned ? 1 : 0,
+                unreadCountOverride: ui.unreadResolved.orphaned ? 1 : 0,
+                onSelect: { act.selectTab($0) }
+            )
+            Group {
+                switch ui.activeTab {
+                case .decision:
+                    if let p = ui.decisionResolved.page {
+                        IslandDecisionCard(page: p, ui: ui, replies: replies, act: act)
+                    } else if let p = ui.unreadResolved.page {
+                        IslandUnreadCard(page: p, ui: ui, act: act)
+                    } else if !st.busy.isEmpty {
+                        IslandBusyCard(busy: st.busy, ui: ui, act: act)
+                    } else {
+                        IslandRecentCard(state: st, ui: ui, act: act)
+                    }
+                case .unread:
+                    if let p = ui.unreadResolved.page {
+                        IslandUnreadCard(page: p, ui: ui, act: act)
+                    } else {
+                        IslandRecentCard(state: st, ui: ui, act: act)
+                    }
+                case .busy:
+                    IslandBusyCard(busy: st.busy, ui: ui, act: act)
+                case .recent:
+                    IslandRecentCard(state: st, ui: ui, act: act)
+                }
+            }
+            .id(ui.activeTab)
+            .transition(.opacity)
+        }
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.background))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
@@ -172,53 +217,82 @@ struct IslandWings: View {
     }
 
     @ViewBuilder private func left(_ flock: IslandBusyFlock) -> some View {
-        switch ui.mode {
-        case .busy where !ui.expanded:
-            IslandBusyFlockView(flock: flock)
-        case .busy:
+        if ui.expanded {
             IslandOrca()
-            dot(Theme.islandGreen)
-            title(state.busy.count > 1 ? "\(state.busy.count) 个在忙" : (state.busy.first?.name ?? ""))
-        case .decision:
-            IslandOrca()
-            dot(Theme.islandRust)
-            title("等你拍板")
-        case .unread:
-            IslandOrca()
-            Circle().strokeBorder(Theme.islandRust, lineWidth: 1.6).frame(width: 6.5, height: 6.5)
-            title("\(max(state.unreadChatCount, 1)) 条未读")
-        case .justDone:
-            IslandOrca()
-            Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Theme.islandGreen)
-            title(state.justDone ?? "")
-        case .hidden:
-            EmptyView()
+            switch ui.activeTab {
+            case .decision:
+                dot(Theme.islandRust)
+                title("等你拍板")
+            case .unread:
+                Circle().strokeBorder(Theme.islandRust, lineWidth: 1.6).frame(width: 6.5, height: 6.5)
+                title("未读回复")
+            case .busy:
+                dot(Theme.islandGreen)
+                title(state.busy.count > 1 ? "\(state.busy.count) 个在忙" : (state.busy.first?.name ?? "正在干活"))
+            case .recent:
+                title("最近刚忙完")
+            }
+        } else {
+            switch ui.mode {
+            case .busy:
+                IslandBusyFlockView(flock: flock)
+            case .decision:
+                IslandOrca()
+                dot(Theme.islandRust)
+                title("等你拍板")
+            case .unread:
+                IslandOrca()
+                Circle().strokeBorder(Theme.islandRust, lineWidth: 1.6).frame(width: 6.5, height: 6.5)
+                title("\(max(state.unreadChatCount, 1)) 条未读")
+            case .justDone:
+                IslandOrca()
+                Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Theme.islandGreen)
+                title(state.justDone ?? "")
+            case .hidden:
+                EmptyView()
+            }
         }
     }
 
     @ViewBuilder private var right: some View {
-        switch ui.mode {
-        case .busy:
-            if ui.expanded, let first = state.busy.first {
-                sub(state.busy.count > 1 ? "\(first.name) · \(IslandText.busyLong(first.minutes).replacingOccurrences(of: "忙了 ", with: ""))"
-                                         : IslandText.busyLong(first.minutes))
-            } else {
-                sub(IslandText.busyWing(state.busy))
-            }
-        case .decision, .unread:
-            sub((ui.page ?? state.pages.first)?.attention.botName ?? "")
-            if ui.resolved.total > 1, let i = ui.resolved.index {
-                Text(IslandText.badge(i, ui.resolved.total))
-                    .font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.islandBadgeInk)
+        if ui.expanded {
+            if ui.hasKeyboard {
+                Text("键盘已接管 · Esc 收起")
+                    .font(.system(size: 10)).foregroundStyle(Theme.islandInk2)
                     .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Capsule().fill(Theme.islandBadgeFill))
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Theme.islandKbdPillFill))
                     .fixedSize()
+            } else {
+                sub("点输入框打字")
             }
-        case .justDone:
-            sub("刚忙完")
-        case .hidden:
-            EmptyView()
+        } else {
+            switch ui.mode {
+            case .busy:
+                sub(IslandText.busyWing(state.busy))
+            case .decision:
+                sub((ui.decisionResolved.page ?? state.decisionPages.first)?.attention.botName ?? "")
+                if ui.decisionResolved.total > 1, let i = ui.decisionResolved.index {
+                    badge(i, ui.decisionResolved.total)
+                }
+            case .unread:
+                sub((ui.unreadResolved.page ?? state.unreadPages.first)?.attention.botName ?? "")
+                if ui.unreadResolved.total > 1, let i = ui.unreadResolved.index {
+                    badge(i, ui.unreadResolved.total)
+                }
+            case .justDone:
+                sub("刚忙完")
+            case .hidden:
+                EmptyView()
+            }
         }
+    }
+
+    private func badge(_ i: Int, _ total: Int) -> some View {
+        Text(IslandText.badge(i, total))
+            .font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.islandBadgeInk)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(Capsule().fill(Theme.islandBadgeFill))
+            .fixedSize()
     }
 
     private func dot(_ c: Color) -> some View { Circle().fill(c).frame(width: 6.5, height: 6.5) }

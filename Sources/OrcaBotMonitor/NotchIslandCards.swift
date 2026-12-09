@@ -12,8 +12,9 @@ struct IslandDecisionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            IslandCardHeader(ui: ui, act: act) {
+            IslandCardHeader(resolved: ui.decisionResolved, act: act) {
                 Text(page.attention.botName).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink)
+                if page.attention.host.isRemote { IslandVPSBadge() }
                 Text("· " + (page.attention.title ?? "")).font(.system(size: 12)).foregroundStyle(Theme.ink2)
                     .lineLimit(1).truncationMode(.tail)
             }
@@ -106,16 +107,17 @@ struct IslandDecisionCard: View {
         }
     }
 
+    private var isDecisionInFlight: Bool {
+        NotchIslandController.isDecisionItemInFlight(page, replies: replies)
+    }
+
     private var footer: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button(ui.inputOpen ? "收起输入框" : "自己写回复…") { act.toggleInput() }.buttonStyle(IslandTextButton())
+            Button("30 分钟后再提醒") { act.snoozeDecision() }
+                .buttonStyle(IslandTextButton())
+                .disabled(isDecisionInFlight)
             Spacer(minLength: 4)
-            if act.busyCount > 0 {
-                HStack(spacing: 4) {
-                    Circle().fill(Theme.green).frame(width: 6, height: 6)
-                    Text("另有 \(act.busyCount) 个在忙").font(.system(size: 11)).foregroundStyle(Theme.green)
-                }
-            }
             Button("在 Orca 打开 ↗") { act.open(page.attention.jump) }.buttonStyle(IslandTextButton(primary: true))
         }
     }
@@ -145,129 +147,28 @@ struct IslandDecisionCard: View {
     }
 }
 
-/// 展开卡：一个机器人的未读回复（全文复用浮卡的按需读取与缓存）。
-struct IslandUnreadCard: View {
-    let page: NotchIsland.Page
-    @ObservedObject var ui: IslandUIState
-    let act: IslandViewActions
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            IslandCardHeader(ui: ui, act: act) {
-                IslandTag(text: "有未读回复", fill: Theme.islandTagRust, ink: Theme.rust)
-                Text(page.attention.botName).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(TimeText.ago(page.attention.updatedAt)).font(.system(size: 11.5)).foregroundStyle(Theme.ink3)
-            }
-            content
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(LinearGradient(colors: [Theme.rustCardTop, Theme.rustCardBottom], startPoint: .top, endPoint: .bottom)))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.rustStroke, lineWidth: 1))
-            HStack(spacing: 6) {
-                Button("标为已读") { act.markRead(page) }.buttonStyle(IslandOptionButton(recommended: false))
-                Spacer(minLength: 4)
-                Button("回复") { act.reply(page) }.buttonStyle(IslandOptionButton(recommended: false))
-                Button("在 Orca 打开") { act.open(page.attention.jump) }.buttonStyle(IslandOptionButton(recommended: false, brand: true))
-            }
-        }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch ui.unreadContent[IslandUIState.unreadKey(page)] ?? .loading(fallback: page.attention.summary) {
-        case .loaded(let text):
-            ScrollView { MarkdownView(text: text, compact: true).frame(maxWidth: .infinity, alignment: .leading) }
-                .frame(maxHeight: 168).fixedSize(horizontal: false, vertical: true)
-        case .loading(let fallback):
-            VStack(alignment: .leading, spacing: 5) {
-                Text(fallback ?? "").font(.system(size: 12.5)).foregroundStyle(Theme.ink).lineLimit(4)
-                Text("正在读取全文…").font(.system(size: 11)).foregroundStyle(Theme.ink3)
-            }
-        case .failed(let fallback, let reason):
-            VStack(alignment: .leading, spacing: 5) {
-                Text(reason).font(.system(size: 11)).foregroundStyle(Theme.warning)
-                Text(fallback ?? "").font(.system(size: 12.5)).foregroundStyle(Theme.ink).lineLimit(4)
-            }
-        }
-    }
-}
-
-/// 展开卡：正在干活的机器人（名下工人用折线挂着），点一行跳到对应机器人。
-struct IslandBusyCard: View {
-    let busy: [NotchIsland.Busy]
-    let act: IslandViewActions
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                IslandTag(text: "正在干活", fill: Theme.islandTagGreen, ink: Theme.green)
-                Text("共 \(busy.count) 个在处理").font(.system(size: 12)).foregroundStyle(Theme.ink2)
-                Spacer(minLength: 4)
-                Button("打开 Orca ↗") { act.open(.appOnly) }.buttonStyle(IslandTextButton(primary: true))
-            }
-            VStack(spacing: 6) {
-                ForEach(busy.prefix(6)) { b in
-                    Button { act.open(b.jump) } label: { row(b) }.buttonStyle(PressDimStyle())
-                }
-            }
-        }
-    }
-
-    private func row(_ b: NotchIsland.Busy) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(b.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    if b.isRemote {
-                        Text("VPS").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink2)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(Theme.islandButtonStroke))
-                    }
-                }
-                Text(b.title).font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1)
-                ForEach(Array(b.workers.prefix(3).enumerated()), id: \.offset) { _, w in
-                    (Text(w.role).bold().foregroundColor(Theme.ink) + Text(" · " + w.title))
-                        .font(.system(size: 11.5)).foregroundStyle(Theme.ink2).lineLimit(1)
-                        .padding(.leading, 12)
-                        .overlay(alignment: .leading) { Rectangle().fill(Theme.cardStroke).frame(width: 1.5) }
-                        .padding(.top, 4)
-                }
-            }
-            Spacer(minLength: 4)
-            HStack(spacing: 5) {
-                Circle().fill(Theme.green).frame(width: 6, height: 6)
-                Text(IslandText.busyLong(b.minutes)).font(.system(size: 11.5, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(Theme.green)
-            }
-            .fixedSize()
-        }
-        .padding(.horizontal, 11).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.cardFill))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
-        .contentShape(Rectangle())
-    }
-}
-
-/// 卡片抬头：左边内容，右边「‹ 1 / 3 ›」翻页器（只有多页时出现）。
+/// 卡片抬头：左边内容，右边「‹ 1 / 3 ›」翻页器（只有多页时出现；单页时可选显示时间文字）。
 struct IslandCardHeader<Lead: View>: View {
-    @ObservedObject var ui: IslandUIState
+    let resolved: IslandPager.Resolved
     let act: IslandViewActions
+    var trailingText: String? = nil
     @ViewBuilder var lead: () -> Lead
 
     var body: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 7) { lead() }.frame(maxWidth: .infinity, alignment: .leading)
-            if ui.resolved.total > 1 {
+            HStack(spacing: 6) { lead() }.frame(maxWidth: .infinity, alignment: .leading)
+            if resolved.total > 1 {
                 HStack(spacing: 4) {
                     Button("‹") { act.previous() }.buttonStyle(IslandPagerButton())
-                        .disabled((ui.resolved.index ?? 0) == 0 || ui.resolved.index == nil)
-                    Text(ui.resolved.index.map { "\($0 + 1) / \(ui.resolved.total)" } ?? "— / \(ui.resolved.total)")
+                        .disabled((resolved.index ?? 0) == 0 || resolved.index == nil)
+                    Text(resolved.index.map { "\($0 + 1) / \(resolved.total)" } ?? "— / \(resolved.total)")
                         .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Theme.ink2).padding(.horizontal, 3)
                     Button("›") { act.next() }.buttonStyle(IslandPagerButton())
-                        .disabled(ui.resolved.index.map { $0 >= ui.resolved.total - 1 } ?? true)
+                        .disabled(resolved.index.map { $0 >= resolved.total - 1 } ?? true)
                 }
                 .fixedSize()
+            } else if let trailingText, !trailingText.isEmpty {
+                Text(trailingText).font(.system(size: 11)).foregroundStyle(Theme.ink3).fixedSize()
             }
         }
     }
@@ -313,11 +214,12 @@ struct IslandOutlineButton: ButtonStyle {
 
 struct IslandTextButton: ButtonStyle {
     var primary = false
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 12, weight: primary ? .semibold : .medium))
             .foregroundStyle(primary ? Theme.markdownLink : Theme.ink2)
             .padding(.horizontal, 6).padding(.vertical, 4)
-            .opacity(configuration.isPressed ? 0.6 : 1).contentShape(Rectangle())
+            .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.35).contentShape(Rectangle())
     }
 }
 

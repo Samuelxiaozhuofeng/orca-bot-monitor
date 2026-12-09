@@ -20,11 +20,22 @@ extension MonitorStore {
         island.makeController = { [weak self] in
             let c = NotchIslandController(model: self?.island.model ?? NotchIslandModel(),
                                           replies: self?.replies ?? ReplyCenter(),
-                                          reader: self?.preview.reader ?? FullMessageReader())
+                                          reader: self?.preview.reader ?? FullMessageReader(),
+                                          dispatcher: self?.dispatcher)
             c.actions = IslandActions(
                 jump: { [weak self] in self?.jump($0) },
                 markRead: { [weak self] in self?.markUnreadRead($0) },
-                reply: { [weak self] a, text in self?.openQuickDispatchForReply(a, replyText: text) })
+                reply: { [weak self] a, text in self?.openQuickDispatchForReply(a, replyText: text) },
+                snoozeDecision: { [weak self] item in self?.snoozeDecisionFromIsland(item) },
+                pauseJustDone: { [weak self] in self?.island.pauseJustDoneTimer() },
+                clearJustDone: { [weak self] in self?.island.clearJustDone() },
+                botLookup: { [weak self] host, name in self?.allBots.first { $0.host == host && $0.name == name } },
+                homeChatLookup: { [weak self] bot in
+                    guard let sender = self?.replies.sender else { throw SendError.noHomeChat }
+                    return try await sender.homeChat(bot: bot.name, host: bot.host)
+                },
+                lateNotice: { [weak self] title, body in self?.notifier.postNote(title: title, body: body) }
+            )
             return c
         }
         // 背后截图 / 自检时由调试入口用假刘海几何离屏启动，这里不上屏。
@@ -33,17 +44,28 @@ extension MonitorStore {
         if start && !debugIsland { Task { @MainActor [weak self] in self?.island.start() } }
     }
 
+    /// 岛上拍板卡点「30 分钟后再提醒」：在岛上暂隐 30 分钟（不影响面板），并排一条 30 分钟后弹出的系统通知。
+    func snoozeDecisionFromIsland(_ item: NeedsYouItem) {
+        island.snoozeDecision(item)
+        notifier.snoozeNeedsYou(item, delay: island.snoozeDuration)
+        AppLog.info("刘海动态岛：已设「\(item.title)」30 分钟后再提醒")
+    }
+
     /// 和菜单栏同一时机：开关关着时什么都不算。
     func syncIsland() {
         guard island.enabled else { return }
-        island.apply(NotchIsland.build(currentSnapshot(), now: Date(), answered: replies.answeredKeys,
+        let now = Date()
+        island.apply(NotchIsland.build(currentSnapshot(now: now), now: now, answered: replies.answeredKeys,
                                        hiddenUnread: readUnread.markers.union(allSuppressedUnreadMarkers()),
-                                       justDone: island.justDone))
+                                       justDone: island.justDone, justDoneHost: island.justDoneHost,
+                                       archive: archive, snoozed: island.activeSnoozedKeys(now: now)))
     }
 
     /// 本轮的变化（和「刚忙完」通知同一批事件：启动第一轮只建基线、失联恢复不算）。
     func noteIslandEvents(_ events: [MonitorEvent]) {
         guard island.enabled, let done = events.first(where: { $0.kind == .botFinished }) else { return }
-        island.flashJustDone(done.subject)
+        let host: HostRef
+        if case .botChat(_, _, let h, _, _) = done.jump { host = h } else { host = .local }
+        island.flashJustDone(done.subject, host: host)
     }
 }

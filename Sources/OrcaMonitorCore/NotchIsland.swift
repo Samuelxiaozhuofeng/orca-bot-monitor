@@ -7,6 +7,11 @@ import CoreGraphics
 public struct NotchIsland: Equatable, Sendable {
     public enum Mode: Equatable, Sendable { case hidden, busy, decision, unread, justDone }
 
+    /// 展开卡顶部轻页签：只显示当前有内容的类别，优先级 拍板 > 未读 > 在忙 > 刚忙完。
+    public enum Tab: String, Equatable, Hashable, Sendable, CaseIterable {
+        case decision, unread, busy, recent
+    }
+
     /// 展开卡里的一页：等你拍板的一个问题（一个事项几个问题就几页，各答各的），或一个机器人的未读回复。
     public struct Page: Equatable, Sendable, Identifiable {
         /// 拍板页 = 回答标识（`NeedsYouItem.answerKey`，和面板、通知同一个）；未读页 = 卡片 id。
@@ -45,18 +50,48 @@ public struct NotchIsland: Equatable, Sendable {
     public struct Busy: Equatable, Sendable, Identifiable {
         public var id: String
         public var name: String
+        public var host: HostRef
         public var isRemote: Bool
         public var title: String
         public var workers: [Worker]
         /// 已忙多少分钟（向下取整）；不知道何时开始为 nil。
         public var minutes: Int?
         public var jump: JumpTarget
-        /// 是否是不归属任何机器人的无主工人（左翼画成一只小虎鲸，而不是大虎鲸）。
+        /// 是否是不归属任何机器人的无主工人（左翼画成一只小虎鲸，而不是大虎鲸；不能原地追加话）。
         public var isLooseWorker: Bool
+        /// 数据里能确定的「正在干活的那段对话」编号；无法确定时为 nil（追加话时发到主对话）。
+        public var workingSessionId: String?
+        /// 展示用的目标对话名（「主对话」或正在干活的那段对话名）。
+        public var chatTitle: String
         public init(id: String, name: String, isRemote: Bool, title: String, workers: [Worker], minutes: Int?,
-                    jump: JumpTarget, isLooseWorker: Bool = false) {
+                    jump: JumpTarget, isLooseWorker: Bool = false, host: HostRef = .local,
+                    workingSessionId: String? = nil, chatTitle: String = "主对话") {
             self.id = id; self.name = name; self.isRemote = isRemote; self.title = title
             self.workers = workers; self.minutes = minutes; self.jump = jump; self.isLooseWorker = isLooseWorker
+            self.host = host; self.workingSessionId = workingSessionId; self.chatTitle = chatTitle
+        }
+    }
+
+    /// 最近 24 小时内忙完的机器人（未归档，按最近活动倒序，最多 3 条；不新增任何 CLI 读取）。
+    public struct Recent: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var host: HostRef
+        public var isRemote: Bool { host.isRemote }
+        /// 最后说话那段对话的名字（主对话为「主对话」）。
+        public var chatTitle: String
+        /// 最后说话那段对话的编号；为 nil 时确定不了对话，拦住不发并明说。
+        public var sessionId: String?
+        /// 它最后说的话（摘要或正文）。
+        public var lastSaid: String
+        /// 多久以前（如「刚刚」「12 分钟前」）。
+        public var agoText: String
+        public var jump: JumpTarget
+
+        public init(id: String, name: String, host: HostRef, chatTitle: String, sessionId: String?,
+                    lastSaid: String, agoText: String, jump: JumpTarget) {
+            self.id = id; self.name = name; self.host = host; self.chatTitle = chatTitle
+            self.sessionId = sessionId; self.lastSaid = lastSaid; self.agoText = agoText; self.jump = jump
         }
     }
 
@@ -64,9 +99,15 @@ public struct NotchIsland: Equatable, Sendable {
     public var busy: [Busy] = []
     /// 刚忙完的机器人名（露面 4 秒）。
     public var justDone: String?
+    /// 刚忙完那一位的详情（4 秒内悬停展开直接接话用）。
+    public var justDoneDetail: Recent?
+    /// 最近 3 个忙完的机器人（只在岛有可见内容时顺带算，空闲隐藏时为空以免产生无用重算/发布）。
+    public var recent: [Recent] = []
 
-    public init(pages: [Page] = [], busy: [Busy] = [], justDone: String? = nil) {
+    public init(pages: [Page] = [], busy: [Busy] = [], justDone: String? = nil,
+                justDoneDetail: Recent? = nil, recent: [Recent] = []) {
         self.pages = pages; self.busy = busy; self.justDone = justDone
+        self.justDoneDetail = justDoneDetail; self.recent = recent
     }
 
     public var mode: Mode {
@@ -75,16 +116,67 @@ public struct NotchIsland: Equatable, Sendable {
         return busy.isEmpty ? .hidden : .busy
     }
 
-    public var decisionCount: Int { pages.filter(\.isDecision).count }
+    public var decisionPages: [Page] { pages.filter(\.isDecision) }
+    public var unreadPages: [Page] { pages.filter { !$0.isDecision } }
+    public var decisionCount: Int { decisionPages.count }
     /// 「N 条未读」：没被收起的未读对话总数。
     public var unreadChatCount: Int {
-        pages.filter { !$0.isDecision }.reduce(0) { $0 + max(1, $1.attention.unreadMarkers.count) }
+        unreadPages.reduce(0) { $0 + max(1, $1.attention.unreadMarkers.count) }
+    }
+
+    /// 展开卡顶部要显示的页签（只显示当前有内容的类别）。
+    public var availableTabs: [Tab] {
+        var tabs: [Tab] = []
+        if !decisionPages.isEmpty { tabs.append(.decision) }
+        if !unreadPages.isEmpty { tabs.append(.unread) }
+        if !busy.isEmpty { tabs.append(.busy) }
+        if !recent.isEmpty || justDone != nil { tabs.append(.recent) }
+        return tabs
+    }
+
+    /// 悬停展开时默认落在哪一页：刚忙完 4 秒露面展开直接看「刚忙完」，其余按 拍板 > 未读 > 在忙 > 刚忙完。
+    public var defaultTab: Tab? {
+        if mode == .justDone { return .recent }
+        return availableTabs.first
+    }
+
+    /// 判断在忙机器人追加话发到哪段对话：
+    /// 1) 机器人自身在忙且只有一个在忙对话 → 发那段对话；
+    /// 2) 机器人自身在忙且 `workingJump` 指向最新在忙对话的 sessionId → 发那段对话；
+    /// 3) 其余情况（例如只有名下工人在忙，或拿不到对话编号）→ 返回 nil，追加话时发到主对话。
+    public static func resolveBusyChat(for b: BotStatus) -> (sessionId: String?, chatTitle: String) {
+        guard b.isWorking else { return (nil, "主对话") }
+        var sid: String?
+        if b.workingChatIds.count == 1 {
+            sid = b.workingChatIds.first
+        } else if case .botChat(_, let cid, _, _, _) = b.workingJump, !cid.isEmpty {
+            sid = cid
+        }
+        guard let sid, !sid.isEmpty else { return (nil, "主对话") }
+        let rawSource: String?
+        if let mapped = b.workingChatTitles[sid] {
+            rawSource = mapped
+        } else if b.workingChatTitles.isEmpty && b.workingChatIds.count <= 1 {
+            rawSource = b.workingTitles.first
+        } else {
+            rawSource = nil
+        }
+        let raw = rawSource?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title: String
+        if let raw, !raw.isEmpty, raw != "主聊天", raw != "Home" {
+            title = Summary.oneLine(raw, max: 40)
+        } else {
+            title = "主对话"
+        }
+        return (sid, title)
     }
 
     /// 从这一轮数据整理岛的内容。answered / hiddenUnread 与面板同一口径（`PanelModel.attentionCards`）。
-    /// justDone 只在没有拍板 / 未读要显示时才保留。
+    /// snoozed 仅对岛生效（面板拍板卡不受影响）。justDone 只在没有拍板 / 未读要显示时才保留。
     public static func build(_ snap: MonitorSnapshot, now: Date = Date(), answered: Set<String> = [],
-                             hiddenUnread: Set<String> = [], justDone: String? = nil) -> NotchIsland {
+                             hiddenUnread: Set<String> = [], justDone: String? = nil,
+                             justDoneHost: HostRef? = nil, archive: ArchiveBook = ArchiveBook(),
+                             snoozed: Set<String> = []) -> NotchIsland {
         let cards = PanelModel.attentionCards(snap, answered: answered, hiddenUnread: hiddenUnread)
         let earliest: (PanelModel.Attention, PanelModel.Attention) -> Bool = { a, b in
             let x = a.updatedAt ?? .distantFuture, y = b.updatedAt ?? .distantFuture
@@ -93,8 +185,11 @@ public struct NotchIsland: Equatable, Sendable {
         var pages: [Page] = []
         for card in cards.filter({ $0.kind == .needsYou }).sorted(by: earliest) {
             guard let item = card.item else { continue }
-            for i in 0..<item.askCount where !answered.contains(item.answerKey(i)) {
-                pages.append(Page(id: item.answerKey(i), attention: card, question: i))
+            for i in 0..<item.askCount {
+                let key = item.answerKey(i)
+                if !answered.contains(key) && !snoozed.contains(key) {
+                    pages.append(Page(id: key, attention: card, question: i))
+                }
             }
         }
         for card in cards.filter({ $0.kind == .unread }).sorted(by: earliest) {
@@ -107,18 +202,59 @@ public struct NotchIsland: Equatable, Sendable {
             (b.workingSince ?? b.workingWorkers.compactMap(\.stateSince).min() ?? now)
         }
         var busy = bots.map { b in
-            Busy(id: b.id, name: b.name, isRemote: b.host.isRemote,
-                 title: b.workingTitles.first.map { Summary.oneLine($0, max: 60) } ?? (b.isWorking ? "在干活" : "已交给工人"),
-                 workers: b.workingWorkers.map { Worker(role: $0.role, title: Summary.oneLine($0.title, max: 60), minutes: mins($0.stateSince)) },
-                 minutes: mins(b.workingSince ?? b.workingWorkers.compactMap(\.stateSince).min()),
-                 jump: b.busyJump)
+            let target = resolveBusyChat(for: b)
+            let rowTitle: String
+            if b.isWorking, target.sessionId != nil {
+                rowTitle = Summary.oneLine(target.chatTitle, max: 60)
+            } else {
+                rowTitle = b.workingTitles.first.map { Summary.oneLine($0, max: 60) } ?? (b.isWorking ? "在干活" : "已交给工人")
+            }
+            return Busy(id: b.id, name: b.name, isRemote: b.host.isRemote,
+                        title: rowTitle,
+                        workers: b.workingWorkers.map { Worker(role: $0.role, title: Summary.oneLine($0.title, max: 60), minutes: mins($0.stateSince)) },
+                        minutes: mins(b.workingSince ?? b.workingWorkers.compactMap(\.stateSince).min()),
+                        jump: b.busyJump, isLooseWorker: false, host: b.host,
+                        workingSessionId: target.sessionId, chatTitle: target.chatTitle)
         }
         busy += snap.allLooseWorkers.filter(\.isWorking).map { w in
             Busy(id: w.id, name: w.botName.map { "\($0) 的\(w.role)" } ?? w.role, isRemote: w.host.isRemote,
                  title: Summary.oneLine(w.title, max: 60), workers: [], minutes: mins(w.stateSince), jump: w.jump,
-                 isLooseWorker: true)
+                 isLooseWorker: true, host: w.host)
         }
-        return NotchIsland(pages: pages, busy: busy, justDone: pages.isEmpty ? justDone : nil)
+
+        let activeJustDone = pages.isEmpty ? justDone : nil
+        let isVisible = !pages.isEmpty || !busy.isEmpty || activeJustDone != nil
+
+        func makeRecent(_ b: BotStatus) -> Recent {
+            let sid = (b.lastSaidChatId?.isEmpty == false) ? b.lastSaidChatId : nil
+            let chatTitle = (b.lastTopic?.isEmpty == false) ? b.lastTopic! : "主对话"
+            let said = b.lastSaid.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+            let jump: JumpTarget = sid.map { .botChat(bot: b.name, chatId: $0, host: b.host, botId: b.botId) } ?? b.jump
+            return Recent(id: b.id, name: b.name, host: b.host, chatTitle: chatTitle, sessionId: sid,
+                          lastSaid: String(said.prefix(600)), agoText: TimeText.ago(b.lastActivity, now: now), jump: jump)
+        }
+
+        var recent: [Recent] = []
+        var justDoneDetail: Recent?
+        if isVisible {
+            let recentBots = snap.allBots
+                .filter { !$0.isBusy && !archive.hides($0) }
+                .filter { ($0.lastActivity.map { now.timeIntervalSince($0) } ?? .infinity) <= PanelModel.recentWindow }
+                .sorted { ($0.lastActivity ?? .distantPast) > ($1.lastActivity ?? .distantPast) }
+                .prefix(3)
+            recent = recentBots.map(makeRecent)
+
+            if let jd = activeJustDone {
+                if let match = snap.allBots.first(where: { $0.name == jd && (justDoneHost == nil || $0.host == justDoneHost) }) {
+                    justDoneDetail = makeRecent(match)
+                } else {
+                    justDoneDetail = Recent(id: "justdone|\(jd)", name: jd, host: justDoneHost ?? .local,
+                                            chatTitle: "主对话", sessionId: nil, lastSaid: "", agoText: "刚刚", jump: .appOnly)
+                }
+            }
+        }
+        return NotchIsland(pages: pages, busy: busy, justDone: activeJustDone,
+                           justDoneDetail: justDoneDetail, recent: recent)
     }
 }
 
@@ -169,227 +305,5 @@ public enum IslandPager {
         guard !pages.isEmpty else { return Resolved(page: nil, index: nil, total: 0) }
         let i = min(max(0, lastIndex), pages.count - 1)
         return Resolved(page: pages[i], index: i, total: pages.count)
-    }
-}
-
-/// 收起态「正在干活」左翼的一群虎鲸（纯函数，视图只照着画）：
-/// 每个在忙机器人一只大虎鲸、名下工人紧跟其后画更小的，无主工人各算一只小的；
-/// 最多画 4 组（各自名下工人最多画 2 只），可用宽度不够时自动少画，把余数并进末尾「+N」，整组后保留一个静止绿点。
-public struct IslandBusyFlock: Equatable, Sendable {
-    public enum Orca: Equatable, Sendable {
-        case bot
-        case worker
-    }
-
-    public struct Item: Equatable, Sendable {
-        public var kind: Orca
-        /// 是否紧跟在所属机器人后面的工人（间距更紧，一眼看出归属）。
-        public var attached: Bool
-        public init(kind: Orca, attached: Bool = false) {
-            self.kind = kind; self.attached = attached
-        }
-    }
-
-    public var items: [Item]
-    /// 未画出来的余数；大于 0 时末尾显示「+N」。
-    public var overflow: Int
-
-    public init(items: [Item] = [], overflow: Int = 0) {
-        self.items = items; self.overflow = overflow
-    }
-
-    public static let maxEntries = 4
-    public static let maxWorkersPerBot = 2
-    public static let botSize: CGFloat = 15
-    public static let workerSize: CGFloat = 10
-    public static let workerGap: CGFloat = 1.5
-    public static let groupGap: CGFloat = 3.5
-    public static let overflowGap: CGFloat = 3.5
-    public static let dotGap: CGFloat = 6
-    public static let dotSize: CGFloat = 6.5
-
-    /// 末尾「+N」文字预留宽度（11pt semibold monospacedDigit）。
-    public static func overflowTextWidth(_ n: Int) -> CGFloat {
-        guard n > 0 else { return 0 }
-        return ceil(7.5 + CGFloat(String(n).count) * 7.5)
-    }
-
-    /// 整组虎鲸 + 可选「+N」+ 末尾绿点的渲染宽度。
-    public static func contentWidth(items: [Item], overflow: Int) -> CGFloat {
-        guard !items.isEmpty || overflow > 0 else { return 0 }
-        var w: CGFloat = 0
-        for (i, item) in items.enumerated() {
-            if i > 0 { w += item.attached ? workerGap : groupGap }
-            w += item.kind == .bot ? botSize : workerSize
-        }
-        if overflow > 0 {
-            if !items.isEmpty { w += overflowGap }
-            w += overflowTextWidth(overflow)
-        }
-        w += dotGap + dotSize
-        return w
-    }
-
-    public var contentWidth: CGFloat { Self.contentWidth(items: items, overflow: overflow) }
-
-    /// 按忙列表与左翼可用内容宽度算出要画的虎鲸序列和「+N」。
-    public static func build(_ busy: [NotchIsland.Busy], maxContentWidth: CGFloat? = nil) -> IslandBusyFlock {
-        let total = busy.reduce(0) { $0 + ($1.isLooseWorker ? 1 : 1 + $1.workers.count) }
-        guard total > 0 else { return IslandBusyFlock() }
-
-        var items: [Item] = []
-        for b in busy.prefix(maxEntries) {
-            if b.isLooseWorker {
-                items.append(Item(kind: .worker, attached: false))
-            } else {
-                items.append(Item(kind: .bot, attached: false))
-                for _ in 0..<min(b.workers.count, maxWorkersPerBot) {
-                    items.append(Item(kind: .worker, attached: true))
-                }
-            }
-        }
-
-        if let maxW = maxContentWidth {
-            let initialW = contentWidth(items: items, overflow: total - items.count)
-            if initialW > maxW {
-                var candidate = items
-                var best = items
-                var bestW = initialW
-                while candidate.count > 1 {
-                    candidate.removeLast()
-                    let w = contentWidth(items: candidate, overflow: total - candidate.count)
-                    if w <= maxW {
-                        best = candidate
-                        bestW = w
-                        break
-                    }
-                    if w < bestW {
-                        best = candidate
-                        bestW = w
-                    }
-                }
-                items = best
-            }
-        }
-
-        return IslandBusyFlock(items: items, overflow: total - items.count)
-    }
-}
-
-/// 岛的尺寸与位置（纯几何，方便单测）。尺寸来自主人定稿原型（原型刘海 152pt 宽）：
-/// 其余状态两翼宽度固定、对称贴刘海；收起态「正在干活」左翼随虎鲸只数紧凑增长、不得超出刘海左侧可用区域；外接屏用独立胶囊。
-public enum IslandGeometry {
-    public enum Screen: Equatable, Sendable {
-        /// 有刘海的内建屏：刘海在屏幕上的位置（左下角原点，屏幕坐标），以及屏幕给刘海左侧留的可用宽度。
-        case notch(CGRect, leftSpace: CGFloat)
-        /// 没有刘海：主屏整块区域。
-        case external(CGRect)
-    }
-
-    /// 收起态的尺寸与两翼分配（刘海屏左翼可能略宽于右翼，窗口按两翼严格对齐硬件刘海）。
-    public struct Placement: Equatable, Sendable {
-        public var size: CGSize
-        public var leftWing: CGFloat
-        public var rightWing: CGFloat
-        public var flock: IslandBusyFlock
-        public init(size: CGSize, leftWing: CGFloat = 0, rightWing: CGFloat = 0, flock: IslandBusyFlock = IslandBusyFlock()) {
-            self.size = size; self.leftWing = leftWing; self.rightWing = rightWing; self.flock = flock
-        }
-    }
-
-    public static let prototypeNotchWidth: CGFloat = 152
-    public static let expandedWidth: CGFloat = 420
-    public static let bannerHeight: CGFloat = 28
-    public static let capsuleHeight: CGFloat = 26
-    public static let capsuleTopGap: CGFloat = 3
-    public static let wingPadding: CGFloat = 12
-    public static let externalPadding: CGFloat = 11
-
-    /// 原型里各状态收起时的整体宽度（刘海屏 / 外接屏）。
-    static func prototypeWidth(_ mode: NotchIsland.Mode, multiBusy: Bool, external: Bool) -> CGFloat {
-        switch mode {
-        case .hidden: return 0
-        case .busy: return external ? (multiBusy ? 136 : 128) : (multiBusy ? 262 : 254)
-        case .decision: return external ? 320 : 408
-        case .unread: return external ? 216 : 356
-        case .justDone: return external ? 218 : 360   // 原型 344：四个字的机器人名放不下，加宽 16pt
-        }
-    }
-
-    public static func wingsHeight(_ screen: Screen) -> CGFloat {
-        if case .notch(let r, _) = screen { return max(24, r.height) }
-        return capsuleHeight
-    }
-
-    /// 两翼中间留给刘海的空位（外接屏只留一点间隔）。
-    public static func notchGap(_ screen: Screen) -> CGFloat {
-        if case .notch(let r, _) = screen { return r.width + 4 }
-        return 14
-    }
-
-    public static func collapsedLayout(_ mode: NotchIsland.Mode, busy: [NotchIsland.Busy] = [], screen: Screen) -> Placement {
-        guard mode != .hidden else { return Placement(size: .zero) }
-        let multi = busy.count > 1
-        let h = wingsHeight(screen) + (mode == .decision ? bannerHeight : 0)
-        switch screen {
-        case .notch(let r, let leftSpace):
-            let baseWing = (prototypeWidth(mode, multiBusy: multi, external: false) - prototypeNotchWidth) / 2
-            guard mode == .busy else {
-                return Placement(size: CGSize(width: r.width + baseWing * 2, height: h),
-                                 leftWing: baseWing, rightWing: baseWing)
-            }
-            let maxLeft = max(0, floor(leftSpace))
-            let maxContent = max(0, maxLeft - wingPadding - 2)
-            let flock = IslandBusyFlock.build(busy, maxContentWidth: maxContent)
-            let neededLeft = flock.contentWidth > 0 ? ceil(wingPadding + flock.contentWidth + 2) : baseWing
-            let leftWing = min(maxLeft, max(baseWing, neededLeft))
-            return Placement(size: CGSize(width: r.width + leftWing + baseWing, height: h),
-                             leftWing: leftWing, rightWing: baseWing, flock: flock)
-        case .external(let s):
-            let baseW = prototypeWidth(mode, multiBusy: multi, external: true)
-            guard mode == .busy else {
-                return Placement(size: CGSize(width: baseW, height: h))
-            }
-            let maxCapsule = s.width > 0 ? min(expandedWidth, max(0, floor(s.width - 24))) : expandedWidth
-            let rightBudget: CGFloat = multi ? 44 : 40
-            let overhead = externalPadding * 2 + notchGap(screen) + rightBudget
-            let flock = IslandBusyFlock.build(busy, maxContentWidth: max(0, maxCapsule - overhead))
-            let neededW = flock.contentWidth > 0 ? ceil(flock.contentWidth + overhead) : baseW
-            let w = min(maxCapsule, max(baseW, neededW))
-            return Placement(size: CGSize(width: w, height: h), flock: flock)
-        }
-    }
-
-    public static func collapsedSize(_ mode: NotchIsland.Mode, busy: [NotchIsland.Busy] = [], screen: Screen) -> CGSize {
-        collapsedLayout(mode, busy: busy, screen: screen).size
-    }
-
-    /// 悬停展开后的宽度：420pt；以刘海（或屏幕）为中心，至少完整覆盖收起态的左右两翼（避免鼠标停在最外侧虎鲸上展开后脱出窗口）。
-    public static func expandedWidth(_ mode: NotchIsland.Mode, busy: [NotchIsland.Busy] = [], screen: Screen) -> CGFloat {
-        let c = collapsedLayout(mode, busy: busy, screen: screen)
-        if case .notch(let r, _) = screen {
-            return ceil(max(expandedWidth, r.width + max(c.leftWing, c.rightWing) * 2))
-        }
-        return max(expandedWidth, c.size.width)
-    }
-
-    /// 窗口位置：刘海屏顶边齐平、按左翼宽度严格对齐硬件刘海（对称或未传 leftWing 时以刘海为中心）；外接屏在顶部正中、离顶边 3pt。
-    public static func frame(size: CGSize, leftWing: CGFloat? = nil, screen: Screen) -> CGRect {
-        switch screen {
-        case .notch(let r, _):
-            let x = leftWing.map { (r.minX - $0).rounded() } ?? (r.midX - size.width / 2).rounded()
-            return CGRect(x: x, y: r.maxY - size.height, width: size.width, height: size.height)
-        case .external(let s):
-            return CGRect(x: (s.midX - size.width / 2).rounded(), y: s.maxY - capsuleTopGap - size.height,
-                          width: size.width, height: size.height)
-        }
-    }
-
-    /// 刘海宽度为 0 时（没刘海）退成外接屏胶囊。
-    public static func screen(frame: CGRect, safeTop: CGFloat, leftAreaWidth: CGFloat?, rightAreaWidth: CGFloat?) -> Screen {
-        guard safeTop > 0, let l = leftAreaWidth, let r = rightAreaWidth else { return .external(frame) }
-        let w = frame.width - l - r
-        guard w > 0 else { return .external(frame) }
-        return .notch(CGRect(x: frame.minX + l, y: frame.maxY - safeTop, width: w, height: safeTop), leftSpace: l)
     }
 }

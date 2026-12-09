@@ -20,8 +20,17 @@ public struct PanelModel: Sendable, Equatable {
         public var unreadMarkers: [String] = []
         /// 未读回复卡片最新那段聊天的 sessionId（悬停按需读全文、点「回复」预选对话用）；等你拍板为 nil。
         public var unreadSessionId: String? = nil
+        /// 未读回复卡片最新那段聊天的名字（来自 worktree ps，主聊天为 nil 或 "Home"）。
+        public var unreadChatTitle: String? = nil
         /// 卡片更新时间（浮卡抬头展示用）。
         public var updatedAt: Date? = nil
+
+        /// 展示用的对话名（主对话或非空话题名）。
+        public var displayChatTitle: String {
+            guard let t = unreadChatTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !t.isEmpty, t != "Home", t != "主聊天" else { return "主对话" }
+            return Summary.oneLine(t, max: 40)
+        }
 
         /// 点浮卡「回复」时要预选的对话编号：拍板卡取事项所在对话，未读卡取最新未读对话；nil 表示主对话。
         public var replySessionId: String? {
@@ -109,6 +118,7 @@ public struct PanelModel: Sendable, Equatable {
                                        summary: summary, jump: chats.first?.jump ?? bot.unreadJump,
                                        unreadMarkers: chats.map(\.marker),
                                        unreadSessionId: chats.first?.sessionId,
+                                       unreadChatTitle: chats.first?.chatTitle,
                                        updatedAt: chats.first?.updatedAt ?? bot.lastActivity))
         }
 

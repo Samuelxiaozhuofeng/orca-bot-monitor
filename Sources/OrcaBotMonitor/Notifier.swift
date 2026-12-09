@@ -26,6 +26,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
     var onPostWithSound: ((MonitorEvent, Bool) -> Void)?
     var pendingLoader: ((@escaping ([(id: String, bot: String, keys: [String])]) -> Void) -> Void)?
     var pendingRemover: (([String]) -> Void)?
+    /// 测试替身：记录通过通知中心排入的「稍后提醒」。
+    var onScheduleSnooze: ((String, UNNotificationContent, TimeInterval) -> Void)?
 
     func setUp() {
         guard let center else { return }
@@ -195,6 +197,42 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
         completionHandler(hasSound ? [.banner, .sound] : [.banner])
     }
 
+    /// 排一条稍后提醒（默认 30 分钟后）：通知上的按钮与刘海动态岛拍板卡共用。
+    func scheduleSnooze(identifier: String, content: UNNotificationContent, hasItemKeys: Bool, delay: TimeInterval = 30 * 60) {
+        onScheduleSnooze?(identifier, content, delay)
+        guard let center else {
+            if hasItemKeys { onSnoozeItem?() }
+            return
+        }
+        let again = UNNotificationRequest(
+            identifier: identifier + "#later\(Int(Date().timeIntervalSince1970))",
+            content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false)
+        )
+        center.add(again) { [weak self] error in
+            if error == nil && hasItemKeys { self?.onSnoozeItem?() }
+        }
+        AppLog.info("通知：\(max(1, Int(delay / 60))) 分钟后再提醒")
+    }
+
+    /// 刘海动态岛拍板卡点「30 分钟后再提醒」：按同样格式排一条系统通知（到点弹出、答完自动撤掉）。
+    func snoozeNeedsYou(_ item: NeedsYouItem, delay: TimeInterval = 30 * 60) {
+        let tag = item.host.isRemote ? "（VPS）" : ""
+        let content = UNMutableNotificationContent()
+        content.title = "「\(item.botName)」\(tag)等你拍板"
+        content.body = item.summary ?? item.title
+        let withSound = !(shouldMuteSound?(.needsYou) ?? false)
+        content.sound = withSound ? .default : nil
+        var info: [String: String] = JumpCodec.encode(item.jump)
+        let buttons = NotificationPlan.needsYou(item)
+        if !buttons.isEmpty {
+            info.merge(NotificationReply.forItem(item).encode()) { a, _ in a }
+            content.categoryIdentifier = register(buttons)
+        }
+        content.userInfo = info
+        scheduleSnooze(identifier: "needs:\(item.host.key):\(item.questionKey)", content: content, hasItemKeys: true, delay: delay)
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let content = response.notification.request.content
@@ -203,15 +241,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
         let reply = NotificationReply.decode(info)
         switch action {
         case "snooze":
-            // 30 分钟后原样再弹一次（按钮照旧）。
-            let again = UNNotificationRequest(identifier: response.notification.request.identifier + "#later\(Int(Date().timeIntervalSince1970))",
-                                              content: content,
-                                              trigger: UNTimeIntervalNotificationTrigger(timeInterval: 30 * 60, repeats: false))
             let hasItemKeys = reply.map { !($0.itemKeys.isEmpty && $0.answerKey == nil) } ?? false
-            center.add(again) { [weak self] error in
-                if error == nil && hasItemKeys { self?.onSnoozeItem?() }
-            }
-            AppLog.info("通知：30 分钟后再提醒")
+            scheduleSnooze(identifier: response.notification.request.identifier, content: content, hasItemKeys: hasItemKeys)
         case "reply":
             if let reply, let text = (response as? UNTextInputNotificationResponse)?.userText,
                !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

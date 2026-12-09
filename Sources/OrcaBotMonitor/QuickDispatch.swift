@@ -48,9 +48,9 @@ struct DispatchFailure: Error, Equatable {
 
 /// 一次派活请求的完整身份：哪台机器、哪个机器人、发到哪、用哪个模型、说了什么。完全相同才算「原样再发」。
 struct DispatchIdentity: Hashable {
-    /// 目的地只认规范化身份：主对话（实际对话编号）/ 新对话 / 已有对话的编号。展示用的标题不参与比对（对话改名不算换了目的地）。
+    /// 目的地只认规范化身份：已知对话编号（含主对话与已有对话统一按编号比对）/ 未知编号主对话 / 新对话。展示用的标题不参与比对（对话改名不算换了目的地）。
     enum Target: Hashable {
-        case home(chatId: String?), newChat, chat(id: String)
+        case homeUnknown, newChat, chat(id: String)
     }
     var host: String
     var bot: String
@@ -109,9 +109,9 @@ final class QuickDispatchController: NSObject, NSWindowDelegate {
     /// 本应用自己的点击（菜单栏图标、设置窗口等）：点在面板外也收起；点在面板里算主人动过面板。
     private var localClickMonitor: Any?
 
-    init(replies: ReplyCenter, defaults: UserDefaults = .standard) {
+    init(replies: ReplyCenter, dispatcher: SharedDispatcher? = nil, defaults: UserDefaults = .standard) {
         self.replies = replies
-        self.model = QuickDispatchModel(defaults: defaults, preferNewChat: true)
+        self.model = QuickDispatchModel(defaults: defaults, preferNewChat: true, dispatcher: dispatcher ?? SharedDispatcher())
         super.init()
         model.chatLoader = { [replies] in await replies.chatList(for: $0) }
         model.onAutoClose = { [weak self] in self?.close(reason: "发完自动收起") }
