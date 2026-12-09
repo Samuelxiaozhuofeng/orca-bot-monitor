@@ -23,6 +23,7 @@ extension NotchIslandController {
             withAnimation(.easeInOut(duration: 0.12)) { ui.activeTab = tab }
         }
         if tab == .unread, let p = ui.unreadResolved.page { loadUnread(p) }
+        if tab == .recent, ui.mode == .justDone, let jd = model.state.justDoneDetail { loadRecent(jd) }
         if tab == .dispatch { loadDispatch() }
         syncWatchingBusy()
         schedulePlace()
@@ -44,12 +45,18 @@ extension NotchIslandController {
     func toggleRecentRow(_ recentId: String) {
         guard let row = model.state.recent.first(where: { $0.id == recentId }) else { return }
         if ui.expandedRecentId == recentId {
+            let key = IslandDraftKey.recent(row)
             ui.expandedRecentId = nil
-            relinquishKeyboard()
+            ui.acceptComposerMode[key] = nil
+            if ui.focusedDraftKey == key { relinquishKeyboard() }
         } else {
+            if let prev = ui.expandedRecentId,
+               let prevRow = model.state.recent.first(where: { $0.id == prev }) {
+                let prevKey = IslandDraftKey.recent(prevRow)
+                if ui.focusedDraftKey == prevKey { relinquishKeyboard() }
+            }
             ui.expandedRecentId = recentId
-            let target = IslandReplyTarget.forRecent(row, isJustDoneBanner: false)
-            focusReplyInput(target.draftKey)
+            loadRecent(row)
         }
         schedulePlace()
     }
@@ -73,9 +80,22 @@ extension NotchIslandController {
     func focusReplyInput(_ draftKey: String) {
         guard ui.expanded else { return }
         if ui.mode == .justDone { actions.pauseJustDone() }
+        if isAcceptanceDraftKey(draftKey), ui.acceptComposerMode[draftKey] == nil {
+            ui.acceptComposerMode[draftKey] = .reply
+        }
         ui.focusedDraftKey = draftKey
         ui.focusToken += 1
         acquireKeyboard()
+    }
+
+    private func isAcceptanceDraftKey(_ key: String) -> Bool {
+        if key == IslandDispatchState.draftKey { return false }
+        if let bid = ui.expandedBusyId,
+           let b = model.state.busy.first(where: { $0.id == bid }),
+           IslandDraftKey.busy(b) == key {
+            return false
+        }
+        return true
     }
 
     func acquireKeyboard() {
@@ -107,6 +127,7 @@ extension NotchIslandController {
             guard let self, let p = self.panel, p.allowsKey, e.window === p else { return e }
             // 中文输入法选字期间不拦回车 / Esc / 方向键，让输入法自己完成组字。
             if (p.firstResponder as? NSTextView)?.hasMarkedText() == true { return e }
+            if self.handleAcceptanceSpaceKey(e) { return nil }
             return self.handleKeyEvent(e) ? nil : e
         }
     }
@@ -132,9 +153,11 @@ extension NotchIslandController {
     func handleKey(_ key: IslandKey) -> IslandKeyOutcome {
         switch key {
         case .escape:
-            let inInput = ui.focusedDraftKey != nil || ui.inputOpen
+            let hasAcceptOpen = currentAcceptanceComposerOpen()
+            let inInput = ui.focusedDraftKey != nil || ui.inputOpen || hasAcceptOpen
                 || ui.expandedBusyId != nil || ui.expandedRecentId != nil || ui.hasKeyboard
             if inInput {
+                if let k = ui.focusedDraftKey { ui.acceptComposerMode[k] = nil }
                 ui.inputOpen = false
                 ui.expandedBusyId = nil
                 ui.expandedRecentId = nil
@@ -153,8 +176,12 @@ extension NotchIslandController {
                 _ = submitDraft()
                 return .submitted
             }
-            if let target = currentFocusedReplyTarget() {
-                _ = submitReply(target)
+            if let (target, isAcceptance) = currentFocusedReplyTarget() {
+                if isAcceptance, ui.acceptComposerMode[target.draftKey] != nil {
+                    _ = submitAcceptComposer(target)
+                } else {
+                    _ = submitReply(target)
+                }
                 return .submitted
             }
             return .passThrough
@@ -177,26 +204,30 @@ extension NotchIslandController {
         return ""
     }
 
-    private func currentFocusedReplyTarget() -> IslandReplyTarget? {
+    private func currentFocusedReplyTarget() -> (target: IslandReplyTarget, isAcceptance: Bool)? {
         guard let k = ui.focusedDraftKey else { return nil }
         switch ui.activeTab {
         case .unread:
             guard let p = ui.unreadResolved.page else { return nil }
             let t = IslandReplyTarget.forUnread(p)
-            return t.draftKey == k ? t : nil
+            return t.draftKey == k ? (t, true) : nil
         case .busy:
             guard let bid = ui.expandedBusyId, let b = model.state.busy.first(where: { $0.id == bid }) else { return nil }
             let t = IslandReplyTarget.forBusy(b)
-            return t.draftKey == k ? t : nil
+            return t.draftKey == k ? (t, false) : nil
         case .recent:
             if ui.mode == .justDone, let jd = model.state.justDoneDetail {
                 let t = IslandReplyTarget.forRecent(jd, isJustDoneBanner: true)
-                return t.draftKey == k ? t : nil
+                return t.draftKey == k ? (t, true) : nil
             }
             guard let rid = ui.expandedRecentId, let r = model.state.recent.first(where: { $0.id == rid }) else { return nil }
             let t = IslandReplyTarget.forRecent(r, isJustDoneBanner: false)
-            return t.draftKey == k ? t : nil
+            return t.draftKey == k ? (t, true) : nil
         case .decision, .dispatch:
+            if ui.home, let rid = ui.expandedRecentId, let r = model.state.recent.first(where: { $0.id == rid }) {
+                let t = IslandReplyTarget.forRecent(r, isJustDoneBanner: false)
+                return t.draftKey == k ? (t, true) : nil
+            }
             return nil
         }
     }
@@ -217,8 +248,13 @@ extension NotchIslandController {
     /// - 按下回车那一刻冻结目标（机器、机器人、对话），先倒数 3 秒可撤销，到点才调共享发送器。
     @discardableResult
     func submitReply(_ target: IslandReplyTarget) -> Bool {
+        submitReply(target, overrideText: nil, preservesDraft: false, isAcceptance: false)
+    }
+
+    @discardableResult
+    func submitReply(_ target: IslandReplyTarget, overrideText: String?, preservesDraft: Bool = false, isAcceptance: Bool = false) -> Bool {
         let key = target.draftKey
-        let trimmed = (ui.drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = (overrideText ?? ui.drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         if ui.replySends[key]?.isInFlight == true { return false }
 
@@ -226,7 +262,9 @@ extension NotchIslandController {
             ui.replySends[key] = IslandSendEntry(
                 target: target,
                 text: trimmed,
-                phase: .failed(why: "没发：确定不了要发到哪段对话，先去 Orca 里回", canRetry: false, uncertain: false)
+                phase: .failed(why: "没发：确定不了要发到哪段对话，先去 Orca 里回", canRetry: false, uncertain: false),
+                preservesDraft: preservesDraft,
+                isAcceptance: isAcceptance
             )
             schedulePlace()
             return false
@@ -235,7 +273,13 @@ extension NotchIslandController {
         if ui.focusedDraftKey == key { relinquishKeyboard() }
         let delay = replyUndoDelay
         let until = Date().addingTimeInterval(delay)
-        ui.replySends[key] = IslandSendEntry(target: target, text: trimmed, phase: .counting(until: until))
+        ui.replySends[key] = IslandSendEntry(
+            target: target,
+            text: trimmed,
+            phase: .counting(until: until),
+            preservesDraft: preservesDraft,
+            isAcceptance: isAcceptance
+        )
         schedulePlace()
 
         replyTasks[key]?.cancel()
@@ -245,7 +289,8 @@ extension NotchIslandController {
             }
             guard !Task.isCancelled, let self else { return }
             guard case .counting = self.ui.replySends[key]?.phase else { return }
-            await self.executeReplySend(draftKey: key, target: target, text: trimmed)
+            await self.executeReplySend(draftKey: key, target: target, text: trimmed,
+                                        preservesDraft: preservesDraft, isAcceptance: isAcceptance)
         }
         return true
     }
@@ -266,15 +311,22 @@ extension NotchIslandController {
               case .failed(_, let canRetry, _) = entry.phase, canRetry else { return }
         let target = entry.target
         let text = entry.text
+        let preservesDraft = entry.preservesDraft
+        let isAcceptance = entry.isAcceptance
         replyTasks[draftKey]?.cancel()
         replyTasks[draftKey] = Task { [weak self] in
             guard let self else { return }
-            await self.executeReplySend(draftKey: draftKey, target: target, text: text)
+            await self.executeReplySend(draftKey: draftKey, target: target, text: text,
+                                        preservesDraft: preservesDraft, isAcceptance: isAcceptance)
         }
     }
 
-    func executeReplySend(draftKey: String, target: IslandReplyTarget, text: String) async {
-        ui.replySends[draftKey] = IslandSendEntry(target: target, text: text, phase: .sending)
+    func executeReplySend(draftKey: String, target: IslandReplyTarget, text: String,
+                          preservesDraft: Bool = false, isAcceptance: Bool = false) async {
+        ui.replySends[draftKey] = IslandSendEntry(
+            target: target, text: text, phase: .sending,
+            preservesDraft: preservesDraft, isAcceptance: isAcceptance
+        )
         schedulePlace()
 
         let bot = actions.botLookup(target.host, target.botName)
@@ -291,10 +343,11 @@ extension NotchIslandController {
                 homeChatId = try await actions.homeChatLookup(bot)
             } catch {
                 let why = SendErrorText.describe(error)
-                ui.drafts[draftKey] = text
+                if !preservesDraft && !isAcceptance { ui.drafts[draftKey] = text }
                 ui.replySends[draftKey] = IslandSendEntry(
                     target: target, text: text,
-                    phase: .failed(why: why, canRetry: true, uncertain: false)
+                    phase: .failed(why: why, canRetry: true, uncertain: false),
+                    preservesDraft: preservesDraft, isAcceptance: isAcceptance
                 )
                 if !ui.expanded { actions.lateNotice(SendErrorText.headline(bot: target.botName, uncertain: false), why) }
                 schedulePlace()
@@ -303,7 +356,8 @@ extension NotchIslandController {
         } else {
             ui.replySends[draftKey] = IslandSendEntry(
                 target: target, text: text,
-                phase: .failed(why: "没发：确定不了要发到哪段对话，先去 Orca 里回", canRetry: false, uncertain: false)
+                phase: .failed(why: "没发：确定不了要发到哪段对话，先去 Orca 里回", canRetry: false, uncertain: false),
+                preservesDraft: preservesDraft, isAcceptance: isAcceptance
             )
             schedulePlace()
             return
@@ -321,10 +375,11 @@ extension NotchIslandController {
 
         switch outcome {
         case .failed(let why, let canRetry, let uncertain):
-            ui.drafts[draftKey] = text
+            if !preservesDraft && !isAcceptance { ui.drafts[draftKey] = text }
             ui.replySends[draftKey] = IslandSendEntry(
                 target: target, text: text,
-                phase: .failed(why: why, canRetry: canRetry, uncertain: uncertain)
+                phase: .failed(why: why, canRetry: canRetry, uncertain: uncertain),
+                preservesDraft: preservesDraft, isAcceptance: isAcceptance
             )
             if !ui.expanded {
                 actions.lateNotice(SendErrorText.headline(bot: target.botName, uncertain: uncertain), why)
@@ -332,11 +387,16 @@ extension NotchIslandController {
             schedulePlace()
 
         case .sent:
-            ui.drafts[draftKey] = nil
+            if !preservesDraft {
+                ui.drafts[draftKey] = nil
+                ui.acceptComposerMode[draftKey] = nil
+            }
             let sentAt = Date()
+            let label = isAcceptance ? "已发回「\(Summary.oneLine(text, max: 18))」" : target.successLabel
             ui.replySends[draftKey] = IslandSendEntry(
                 target: target, text: text,
-                phase: .sent(label: target.successLabel, at: sentAt)
+                phase: .sent(label: label, at: sentAt),
+                preservesDraft: preservesDraft, isAcceptance: isAcceptance
             )
             schedulePlace()
 
@@ -393,17 +453,34 @@ extension NotchIslandController {
         let key = IslandDraftKey.unread(page.attention)
         if ui.replySends[key]?.isHolding == true { return true }
         if ui.focusedDraftKey == key { return true }
-        if ui.expanded && ui.activeTab == .unread && hasNonEmptyDraft(key) { return true }
+        if ui.expanded && ui.activeTab == .unread && (ui.acceptComposerMode[key] != nil || hasNonEmptyDraft(key)) { return true }
+        return false
+    }
+
+    private func currentAcceptanceComposerOpen() -> Bool {
+        if ui.activeTab == .unread, let p = ui.unreadResolved.page {
+            return ui.acceptComposerMode[IslandDraftKey.unread(p.attention)] != nil
+        }
+        if ui.activeTab == .recent && ui.mode == .justDone, let jd = model.state.justDoneDetail {
+            return ui.acceptComposerMode[IslandDraftKey.recent(jd)] != nil
+        }
+        if let rid = ui.expandedRecentId, let r = model.state.recent.first(where: { $0.id == rid }) {
+            return ui.acceptComposerMode[IslandDraftKey.recent(r)] != nil
+        }
         return false
     }
 
     var isHoldingAnyReply: Bool {
         if ui.focusedDraftKey != nil || ui.hasKeyboard { return true }
-        if ui.expandedBusyId != nil || ui.expandedRecentId != nil { return true }
+        if ui.expandedBusyId != nil { return true }
+        if currentAcceptanceComposerOpen() { return true }
         if ui.replySends.values.contains(where: \.isHolding) { return true }
         if ui.expanded && ui.activeTab == .unread, let p = ui.unreadResolved.page, isHoldingUnread(p) { return true }
         if ui.expanded && ui.activeTab == .recent && ui.mode == .justDone,
            let jd = model.state.justDoneDetail, hasNonEmptyDraft(IslandDraftKey.recent(jd)) { return true }
+        if ui.expanded, (ui.activeTab == .recent || ui.home),
+           let rid = ui.expandedRecentId, let r = model.state.recent.first(where: { $0.id == rid }),
+           hasNonEmptyDraft(IslandDraftKey.recent(r)) { return true }
         return false
     }
 }

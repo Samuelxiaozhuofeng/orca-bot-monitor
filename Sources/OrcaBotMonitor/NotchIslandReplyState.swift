@@ -41,7 +41,13 @@ struct IslandActions {
     var watchingBusyChanged: (Bool) -> Void = { _ in }
 }
 
-/// 岛上「看得见的交互状态」：展开没有、当前页签、拍板/未读当前页、输入框、草稿、发送进度、未读全文。
+/// 就地验收展开的输入框模式（「要返工」会加「要返工：」前缀；「回复…」发原话）。
+enum IslandAcceptMode: Equatable {
+    case rework
+    case reply
+}
+
+/// 岛上「看得见的交互状态」：展开没有、当前页签、拍板/未读当前页、输入框、草稿、发送进度、未读与刚忙完全文。
 @MainActor
 final class IslandUIState: ObservableObject {
     @Published var expanded = false
@@ -58,6 +64,10 @@ final class IslandUIState: ObservableObject {
     /// 自由文本回复（未读 / 在忙 / 刚忙完）的倒数与发送状态。
     @Published var replySends: [String: IslandSendEntry] = [:]
     @Published var unreadContent: [String: AttentionPreviewModel.Content] = [:]
+    /// 刚忙完单卡 / 列表展开项按需读到的全文（只记展开过的）。
+    @Published var recentContent: [String: AttentionPreviewModel.Content] = [:]
+    /// 交付卡片的输入框展开模式（按 draftKey 隔离；默认收起）。
+    @Published var acceptComposerMode: [String: IslandAcceptMode] = [:]
     /// 眼前显示的状态（正扣着一页时以那一页为准）。
     @Published var mode: NotchIsland.Mode = .hidden
     @Published var screen: IslandGeometry.Screen = .external(.zero)
@@ -81,6 +91,12 @@ final class IslandUIState: ObservableObject {
     /// 未读全文的键：机器 + 未读 marker（同一机器人换了对话或有新回复，marker 就变，当新内容重读）。
     static func unreadKey(_ p: NotchIsland.Page) -> String {
         FullMessageReader.cacheKey(host: p.attention.host, marker: p.attention.unreadMarkers.first ?? p.id)
+    }
+
+    /// 刚忙完全文的键：机器 + 稳定缓存标识（对话编号 + 最后动静时间）。
+    static func recentKey(_ r: NotchIsland.Recent) -> String {
+        let marker = r.readMarker ?? "recent:\(r.sessionId ?? r.id)@0"
+        return FullMessageReader.cacheKey(host: r.host, marker: marker)
     }
     var isExternal: Bool { if case .external = screen { return true }; return false }
 }
@@ -198,6 +214,10 @@ struct IslandSendEntry: Equatable {
     var target: IslandReplyTarget
     var text: String
     var phase: Phase
+    /// 固定话术（「通过」「可以合并」）不读、不覆盖、不清空主人输入框里的草稿；「要返工」保留原始草稿（不带前缀）。
+    var preservesDraft: Bool = false
+    /// 来自就地验收区（「已选「…」· N 秒后发回」/「✓ 已发回「…」」）。
+    var isAcceptance: Bool = false
 
     var isInFlight: Bool {
         switch phase {

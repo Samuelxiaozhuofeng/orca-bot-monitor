@@ -43,11 +43,11 @@ struct IslandTopTabs: View {
                 IslandDispatchTabPill(active: activeTab == .dispatch) { onSelect(.dispatch) }
             }
             .frame(minHeight: 26)
-            .padding(.bottom, 6)
+            .padding(.bottom, 4)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(Theme.cardStroke).frame(height: 1)
             }
-            .padding(.bottom, 8)
+            .padding(.bottom, 6)
         }
     }
 }

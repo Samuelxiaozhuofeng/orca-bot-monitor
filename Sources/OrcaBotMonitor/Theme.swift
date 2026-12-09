@@ -90,6 +90,14 @@ enum Theme {
     static let islandAmberInk = Color.dyn(0x9E6716, 0xE8B154)
     static let islandAmberFill = Color.dyn(0xB87A24, 0xE8B154, la: 0.12, da: 0.14)
     static let islandAmberStroke = Color.dyn(0xB87A24, 0xE8B154, la: 0.30, da: 0.32)
+    /// 就地验收按钮、静态加载块、缺失占位与多图蒙层（对齐定稿原型）。
+    static let islandApproveText = Color.dyn(0x2B7A4B, 0x53C47C)
+    static let islandApproveFill = Color.dyn(0x2B7A4B, 0x53C47C, la: 0.11, da: 0.14)
+    static let islandApproveStroke = Color.dyn(0x2B7A4B, 0x53C47C, la: 0.25, da: 0.30)
+    static let islandReworkActiveFill = Color.dyn(0x204F5C, 0x72C1D6, la: 0.10, da: 0.15)
+    static let islandStaticLoadingFill = Color.dyn(0x1C1C1E, 0xFFFFFF, la: 0.06, da: 0.07)
+    static let islandSurfaceFill = Color.dyn(0xFFFFFF, 0x272A30)
+    static let islandMediaMoreOverlay = Color.black.opacity(0.46)
     /// 调试截图里垫在岛下面的假菜单栏和假刘海。
     static let nsIslandShotDesk = NSColor.dyn(0xEDE6DE, 0x17222A)
     static let nsIslandShotMenubar = NSColor.dyn(0xFCF5EE, 0x141E26, la: 0.92, da: 0.92)

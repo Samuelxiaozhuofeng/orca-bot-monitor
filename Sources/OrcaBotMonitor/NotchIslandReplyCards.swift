@@ -1,7 +1,7 @@
 import SwiftUI
 import OrcaMonitorCore
 
-/// 展开卡：未读回复直接回（上方看全文，超过 112pt 卡内滚动；下方内嵌统一输入框，默认不抢焦点）。
+/// 展开卡：未读回复就地验收（Markdown 正文 + 交付截图缩略图 + 三按钮 + 默认收起的输入框）。
 struct IslandUnreadCard: View {
     let page: NotchIsland.Page
     @ObservedObject var ui: IslandUIState
@@ -9,7 +9,8 @@ struct IslandUnreadCard: View {
 
     var body: some View {
         let target = IslandReplyTarget.forUnread(page)
-        VStack(alignment: .leading, spacing: 8) {
+        let content = ui.unreadContent[IslandUIState.unreadKey(page)] ?? .loading(fallback: page.attention.summary)
+        VStack(alignment: .leading, spacing: 7) {
             IslandCardHeader(resolved: ui.unreadResolved, act: act, trailingText: TimeText.ago(page.attention.updatedAt)) {
                 Text(page.attention.botName).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
                 if page.attention.host.isRemote {
@@ -18,18 +19,11 @@ struct IslandUnreadCard: View {
                 Text("· \(page.attention.displayChatTitle)")
                     .font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.tail)
             }
-            content
-                .padding(.horizontal, 11).padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(LinearGradient(colors: [Theme.rustCardTop, Theme.rustCardBottom], startPoint: .top, endPoint: .bottom))
-                )
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.rustStroke, lineWidth: 1))
 
-            IslandReplyComposer(
+            IslandAcceptCardBody(
                 target: target,
-                placeholder: "直接回复（回车发送，Shift+回车换行）",
+                content: content,
+                isUnread: true,
                 ui: ui,
                 act: act
             )
@@ -40,28 +34,6 @@ struct IslandUnreadCard: View {
                     .disabled(ui.replySends[target.draftKey]?.isInFlight == true)
                 Spacer(minLength: 4)
                 Button("在 Orca 打开 ↗") { act.open(page.attention.jump) }.buttonStyle(IslandTextButton(primary: true))
-            }
-        }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch ui.unreadContent[IslandUIState.unreadKey(page)] ?? .loading(fallback: page.attention.summary) {
-        case .loaded(let text):
-            ScrollView {
-                MarkdownView(text: text, compact: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 112)
-            .fixedSize(horizontal: false, vertical: true)
-        case .loading(let fallback):
-            VStack(alignment: .leading, spacing: 5) {
-                Text(fallback ?? "").font(.system(size: 12.5)).foregroundStyle(Theme.ink).lineLimit(4)
-                Text("正在读取全文…").font(.system(size: 11)).foregroundStyle(Theme.ink3)
-            }
-        case .failed(let fallback, let reason):
-            VStack(alignment: .leading, spacing: 5) {
-                Text(reason).font(.system(size: 11)).foregroundStyle(Theme.warning)
-                Text(fallback ?? "").font(.system(size: 12.5)).foregroundStyle(Theme.ink).lineLimit(4)
             }
         }
     }
@@ -181,7 +153,7 @@ struct IslandBusyCard: View {
     }
 }
 
-/// 展开卡：刚忙完（4 秒露面悬停展开单卡接话；或「刚忙完」页签列最近 3 个忙完的机器人，点一行原地接话）。
+/// 展开卡：刚忙完（4 秒露面悬停展开单卡验收；或「刚忙完」页签列最近 3 个忙完的机器人，点一行展开按需读全文并验收）。
 struct IslandRecentCard: View {
     let state: NotchIsland
     @ObservedObject var ui: IslandUIState
@@ -197,29 +169,23 @@ struct IslandRecentCard: View {
 
     private func justDoneSingleCard(_ jd: NotchIsland.Recent) -> some View {
         let target = IslandReplyTarget.forRecent(jd, isJustDoneBanner: true)
-        return VStack(alignment: .leading, spacing: 8) {
+        let content = ui.recentContent[IslandUIState.recentKey(jd)] ?? .loading(fallback: jd.lastSaid)
+        let isLoading: Bool = if case .loading = content { true } else { false }
+        return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 Text(jd.name).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
                 if jd.isRemote { IslandVPSBadge() }
-                Text("· 刚刚忙完").font(.system(size: 12)).foregroundStyle(Theme.ink2)
+                Text("· \(jd.chatTitle)").font(.system(size: 12)).foregroundStyle(Theme.ink2)
+                    .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
-                Text("已暂停收起").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                Text(jd.agoText.isEmpty ? "刚刚忙完" : jd.agoText).font(.system(size: 11)).foregroundStyle(Theme.ink3).fixedSize()
             }
-            ScrollView {
-                Text(jd.lastSaid.isEmpty ? "刚刚忙完。" : jd.lastSaid)
-                    .font(.system(size: 12.5)).foregroundStyle(Theme.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxHeight: 112)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 11).padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.cardFill))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
 
-            IslandReplyComposer(
+            IslandAcceptCardBody(
                 target: target,
-                placeholder: "顺手接一句（回车发送，Shift+回车换行）",
+                content: content,
+                isUnread: false,
+                showStaticMediaLoading: isLoading,
                 ui: ui,
                 act: act
             )
@@ -235,10 +201,10 @@ struct IslandRecentCard: View {
     }
 
     private var recentListCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 Text("最近刚忙完").font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink)
-                Text("· 点一行可直接接话").font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
+                Text("· 点一行可直接验收").font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
                 Spacer(minLength: 4)
                 Button("打开 Orca ↗") { act.open(.appOnly) }.buttonStyle(IslandTextButton(primary: true))
             }
@@ -249,7 +215,7 @@ struct IslandRecentCard: View {
                     }
                 }
             }
-            .frame(maxHeight: 280)
+            .frame(maxHeight: ui.home ? 185 : 218)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -259,46 +225,69 @@ struct IslandRecentCard: View {
         let target = IslandReplyTarget.forRecent(r, isJustDoneBanner: false)
         let hasDraft = !(ui.drafts[target.draftKey] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 5) {
-                        Text(r.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                        if r.isRemote { IslandVPSBadge() }
-                        Text("· \(r.chatTitle)").font(.system(size: 11)).foregroundStyle(Theme.ink3)
-                            .lineLimit(1).truncationMode(.tail)
-                        if hasDraft && !isOpen {
-                            Text("有草稿")
-                                .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.markdownLink)
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Capsule().fill(Theme.islandDraftPillFill))
-                        }
-                    }
-                    if !r.lastSaid.isEmpty {
-                        Text(Summary.oneLine(r.lastSaid, max: 120))
-                            .font(.system(size: 11.5)).foregroundStyle(Theme.ink2).lineLimit(2)
-                    }
+        return VStack(alignment: .leading, spacing: 7) {
+            if isOpen {
+                let content = ui.recentContent[IslandUIState.recentKey(r)] ?? .loading(fallback: r.lastSaid)
+                let isLoading: Bool = if case .loading = content { true } else { false }
+                HStack(spacing: 6) {
+                    Text(r.name).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    if r.isRemote { IslandVPSBadge() }
+                    Text("· \(r.chatTitle)").font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
+                        .lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    Text(r.agoText).font(.system(size: 11)).foregroundStyle(Theme.ink3).fixedSize()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture { act.toggleRecentRow(r.id) }
 
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(r.agoText).font(.system(size: 11)).foregroundStyle(Theme.ink3)
-                    Button("打开 ↗") { act.open(r.jump) }
-                        .buttonStyle(IslandRowOpenButton())
-                }
-                .fixedSize()
-            }
-
-            if isOpen {
-                IslandReplyComposer(
+                IslandAcceptCardBody(
                     target: target,
-                    placeholder: "顺手接一句发给 \(r.name)…",
-                    inRow: true,
+                    content: content,
+                    isUnread: false,
+                    showStaticMediaLoading: isLoading,
+                    maxCardBudget: 196,
                     ui: ui,
                     act: act
                 )
+
+                HStack(spacing: 8) {
+                    Button("收起") { act.toggleRecentRow(r.id) }
+                        .buttonStyle(IslandTextButton())
+                        .disabled(ui.replySends[target.draftKey]?.isInFlight == true)
+                    Spacer(minLength: 4)
+                    Button("在 Orca 打开 ↗") { act.open(r.jump) }.buttonStyle(IslandTextButton(primary: true))
+                }
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(r.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                            if r.isRemote { IslandVPSBadge() }
+                            Text("· \(r.chatTitle)").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                                .lineLimit(1).truncationMode(.tail)
+                            if hasDraft {
+                                Text("有草稿")
+                                    .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.markdownLink)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(Capsule().fill(Theme.islandDraftPillFill))
+                            }
+                        }
+                        if !r.lastSaid.isEmpty {
+                            Text(Summary.oneLine(r.lastSaid, max: 120))
+                                .font(.system(size: 11.5)).foregroundStyle(Theme.ink2).lineLimit(2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { act.toggleRecentRow(r.id) }
+
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(r.agoText).font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                        Button("打开 ↗") { act.open(r.jump) }
+                            .buttonStyle(IslandRowOpenButton())
+                    }
+                    .fixedSize()
+                }
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
