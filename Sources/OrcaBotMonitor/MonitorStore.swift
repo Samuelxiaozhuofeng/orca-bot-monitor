@@ -137,6 +137,7 @@ final class MonitorStore: ObservableObject {
     let preview: AttentionPreviewController
     /// 刘海动态岛（见 MonitorStore+Island.swift）。
     let island: NotchIslandHub
+    let alertSounds: AlertSoundController
     let hotKeys: HotKeySettings
     private(set) var recorder: HotKeyRecorderController!
 
@@ -157,6 +158,8 @@ final class MonitorStore: ObservableObject {
         preview = AttentionPreviewController(reader: debugOrTest ? FullMessageReader(runner: DebugSendRunner()) : FullMessageReader())
         preview.setPanelVisible(isPanelVisible)
         island = NotchIslandHub(defaults: defaults)
+        alertSounds = AlertSoundController(defaults: defaults,
+                                           useSystemPlayer: AlertSoundController.shouldUseSystemPlayer(autoStart: autoStart))
         var press: () -> Void = {}
         hotKeys = autoStart
             ? HotKeySettings(defaults: defaults, onPress: { press() })
@@ -194,6 +197,7 @@ final class MonitorStore: ObservableObject {
         smartFilter.onActiveChange = { [weak self] in self?.handleSmartFilterStateChange() }
         press = { [weak self] in self?.toggleQuickDispatch() }
         setUpMessaging()
+        setUpAlertSounds()
         setUpIsland(start: autoStart)
         if autoStart {
             log("启动，定时检查间隔 \(refreshInterval) 秒")
@@ -279,11 +283,7 @@ final class MonitorStore: ObservableObject {
         let events = detector.process(host: host,
                                       pendingUnread: pendingUnreadMarkers(for: host.host),
                                       filteredUnread: filteredUnreadMarkers(for: host.host))
-        if notificationsOn {
-            for e in events { notifier.post(e) }
-        }
-        noteIslandEvents(events)
-        if !events.isEmpty { log("通知：" + events.map(\.title).joined(separator: "；")) }
+        deliverEvents(events)
     }
 
     /// 关掉「扫描 VPS」时移除远程条目、耗时，并忘掉远程通知基线（重开后第一轮只记基线不误弹通知）。

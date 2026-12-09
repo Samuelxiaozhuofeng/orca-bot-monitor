@@ -9,6 +9,7 @@ struct SettingsMenu: View {
     @ObservedObject var login: LoginItemModel
     @ObservedObject var hotKeys: HotKeySettings
     @ObservedObject var smartFilter: SmartFilterSettings
+    @ObservedObject var alertSounds: AlertSoundController
 
     var body: some View {
         Menu {
@@ -29,6 +30,26 @@ struct SettingsMenu: View {
             Toggle("开机自动启动", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
             Toggle("菜单栏图标旁显示数字", isOn: $store.showMenuBarCounts)
             Toggle("显示刘海动态岛", isOn: $store.showNotchIsland)
+            Divider()
+            Toggle("提示音", isOn: $alertSounds.isEnabled)
+            Menu("忙完：\(alertSounds.finished.label)") {
+                ForEach(AlertSound.allCases) { sound in
+                    Toggle(sound.label, isOn: Binding(
+                        get: { alertSounds.finished == sound },
+                        set: { _ in alertSounds.selectFinished(sound) }
+                    ))
+                }
+            }
+            .disabled(!alertSounds.isEnabled)
+            Menu("等你拍板：\(alertSounds.needsYou.label)") {
+                ForEach(AlertSound.allCases) { sound in
+                    Toggle(sound.label, isOn: Binding(
+                        get: { alertSounds.needsYou == sound },
+                        set: { _ in alertSounds.selectNeedsYou(sound) }
+                    ))
+                }
+            }
+            .disabled(!alertSounds.isEnabled)
             Divider()
             Toggle("智能过滤", isOn: $smartFilter.isEnabled)
                 .disabled(!smartFilter.hasKey)

@@ -127,12 +127,7 @@ extension MonitorStore {
             pendingUnread: pendingUnreadMarkers(for: host),
             filteredUnread: filteredUnreadMarkers(for: host)
         )
-        if notificationsOn {
-            for e in events { notifier.post(e) }
-        }
-        if !events.isEmpty {
-            AppLog.info("通知：" + events.map(\.title).joined(separator: "；"))
-        }
+        deliverEvents(events)
     }
 
     /// 主人切换智能过滤开关、保存或清除钥匙时调用。
@@ -155,9 +150,7 @@ extension MonitorStore {
                     guard let snap = hosts[host], snap.reachable, !snap.isLoading, !snap.isStale else { continue }
                     if host.isRemote && !scanVPS { continue }
                     let events = detector.process(host: snap, pendingUnread: [], filteredUnread: [])
-                    if notificationsOn {
-                        for e in events { notifier.post(e) }
-                    }
+                    deliverEvents(events)
                 }
             }
         }
