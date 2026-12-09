@@ -103,6 +103,7 @@ final class MonitorStore: ObservableObject {
     var smartFilterInFlight: [String: (host: HostRef, marker: String)] = [:]
     var smartFilterTasks: [String: Task<Void, Never>] = [:]
     var smartFilterFailed: Set<String> = []
+    let silentTurn = SilentTurnState()
     private let defaults: UserDefaults
     private let autoStart: Bool
 
@@ -143,7 +144,7 @@ final class MonitorStore: ObservableObject {
 
     init(autoStart: Bool = true, defaults: UserDefaults = .standard,
          smartClassifier: (any SmartFilterClassifying)? = nil,
-         secretStore: (any SecretStoring)? = nil) {
+         secretStore: (any SecretStoring)? = nil, messageReader: FullMessageReader? = nil) {
         self.autoStart = autoStart
         self.defaults = defaults
         // 调试普通窗口（含不上屏截图 `--debug-shot`）从一开始就视为面板可见。
@@ -155,7 +156,7 @@ final class MonitorStore: ObservableObject {
         self.smartFilter = SmartFilterSettings(defaults: defaults, secrets: resolvedSecrets)
         replies = debugOrTest ? ReplyCenter(sender: MessageSender(runner: DebugSendRunner())) : ReplyCenter()
         quick = QuickDispatchController(replies: replies, dispatcher: dispatcher, defaults: defaults)
-        preview = AttentionPreviewController(reader: debugOrTest ? FullMessageReader(runner: DebugSendRunner()) : FullMessageReader())
+        preview = AttentionPreviewController(reader: messageReader ?? (debugOrTest ? FullMessageReader(runner: DebugSendRunner()) : FullMessageReader()))
         preview.setPanelVisible(isPanelVisible)
         island = NotchIslandHub(defaults: defaults)
         alertSounds = AlertSoundController(defaults: defaults,
@@ -249,12 +250,9 @@ final class MonitorStore: ObservableObject {
         if host.reachable && !host.isLoading { archive.prune(seen: host.bots) }
         if host.reachable && !host.isLoading && !host.isStale {
             readUnread.prune(host: host)
-            pruneSmartFilterState(host: host)
-            if smartFilter.isActive {
-                scheduleSmartFilterChecks(for: host)
-            }
+            processUnreadGates(for: host)
         } else if !host.reachable {
-            cancelSmartFilterTasks(for: host.host)
+            cancelUnreadGates(for: host.host)
         }
         let oldLoaded = hasLoadedOnce, oldLocalDown = localDown
         let nextLoaded = host.host == .local ? true : hasLoadedOnce
@@ -290,7 +288,7 @@ final class MonitorStore: ObservableObject {
     func clearRemoteHosts() {
         let removed = Set(hosts.keys.filter(\.isRemote)).union(hostOrder.filter(\.isRemote))
         for h in removed {
-            cancelSmartFilterTasks(for: h)
+            clearRemoteUnreadGates(for: h)
             hosts.removeValue(forKey: h)
             hostTimings.removeValue(forKey: h.key)
             _ = detector.process(host: .unreachable(h, elapsed: 0, error: ""))
