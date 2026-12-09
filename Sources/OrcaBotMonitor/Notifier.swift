@@ -19,8 +19,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
     var onInitialReminders: (@Sendable (Bool) -> Void)?
     /// 用户点了某条事项通知的「30 分钟后再提醒」并成功写入通知中心后回调。
     var onSnoozeItem: (@Sendable () -> Void)?
+    /// 这类事件是否由应用自己的「提示音」接管声音；返回 true 时通知本身不带声音，避免叠着响两次。
+    var shouldMuteSound: ((MonitorEvent.Kind) -> Bool)?
     /// 测试替身（生产环境为 nil，走真实系统通知中心）。
     var onPost: ((MonitorEvent) -> Void)?
+    var onPostWithSound: ((MonitorEvent, Bool) -> Void)?
     var pendingLoader: ((@escaping ([(id: String, bot: String, keys: [String])]) -> Void) -> Void)?
     var pendingRemover: (([String]) -> Void)?
 
@@ -78,18 +81,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
     private var held: [UNNotificationRequest] = []
 
     func post(_ event: MonitorEvent) {
+        let withSound = !(shouldMuteSound?(event.kind) ?? false)
         onPost?(event)
+        onPostWithSound?(event, withSound)
         guard center != nil else { return }
-        let content = UNMutableNotificationContent()
-        content.title = event.title
-        content.body = event.body
-        content.sound = .default
-        var info: [String: String] = JumpCodec.encode(event.jump)
-        if let r = event.reply, !event.buttons.isEmpty {
-            info.merge(r.encode()) { a, _ in a }
-            content.categoryIdentifier = register(event.buttons)
-        }
-        content.userInfo = info
+        let content = makeContent(for: event, withSound: withSound)
         let req = UNNotificationRequest(identifier: event.key, content: content, trigger: nil)
         lock.lock()
         if !categories.merged {
@@ -99,6 +95,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
         }
         lock.unlock()
         add(req)
+    }
+
+    /// 构造通知内容（独立出来方便单测直接核对是否带系统提示音）。
+    func makeContent(for event: MonitorEvent, withSound: Bool) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = event.title
+        content.body = event.body
+        content.sound = withSound ? .default : nil
+        var info: [String: String] = JumpCodec.encode(event.jump)
+        if let r = event.reply, !event.buttons.isEmpty {
+            info.merge(r.encode()) { a, _ in a }
+            content.categoryIdentifier = register(event.buttons)
+        }
+        content.userInfo = info
+        return content
     }
 
     private func add(_ req: UNNotificationRequest) {
@@ -180,7 +191,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+        let hasSound = notification.request.content.sound != nil
+        completionHandler(hasSound ? [.banner, .sound] : [.banner])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
