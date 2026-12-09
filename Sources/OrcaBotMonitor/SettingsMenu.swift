@@ -28,6 +28,7 @@ struct SettingsMenu: View {
             }
             Toggle("开机自动启动", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
             Toggle("菜单栏图标旁显示数字", isOn: $store.showMenuBarCounts)
+            Toggle("显示刘海动态岛", isOn: $store.showNotchIsland)
             Divider()
             Toggle("智能过滤", isOn: $smartFilter.isEnabled)
                 .disabled(!smartFilter.hasKey)

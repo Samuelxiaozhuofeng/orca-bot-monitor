@@ -22,6 +22,7 @@ import OrcaMonitorCore
 /// - `--debug-quick-reply=unread|needs-you|<bot 名>`：模拟从悬停浮卡点「回复」进入快速派活（带上浮卡已读到的全文）；可配 `--debug-quick-quote-collapsed` 截收起态、`--debug-quick=<草稿>` 填入草稿
 /// - `--debug-expand-cards`：等你拍板的卡片都摆成展开的样子；`--debug-answer=<bot 名>`：（仅假数据）替你点它卡片的第一个选项
 /// - `--debug-send-fail`：假发送器一律回「发送失败」
+/// - `--debug-island=<姿态>`、`--debug-shot-target=island`、`--debug-verify-island`：刘海动态岛摆拍 / 截图 / 离屏自检（见 NotchIslandDebug.swift）
 /// - `--debug-verify-expand`：全透明离屏自检（不激活、不露面）：悬停拍板浮卡 → 点「拍板」展开 → 收起 → 未读浮卡 → 快速派活展开收起，正常退出 0
 /// 摆假数据（`--debug-state=`）时，发消息走假的发送器，绝不会真的发给 bot。
 extension AppDelegate {
@@ -40,6 +41,7 @@ extension AppDelegate {
         if let a = args.first(where: { $0.hasPrefix("--debug-state=") }) {
             DebugStates.apply(String(a.dropFirst("--debug-state=".count)), to: store)
         }
+        if args.contains(where: { $0.hasPrefix("--debug-island") || $0 == "--debug-verify-island" }) { runIslandDebug(store: store) }
         if args.contains("--debug-filtered") {
             let now = Date()
             store.debugSeedFiltered([
@@ -203,6 +205,8 @@ extension AppDelegate {
                     rep = store.quick.snapshot()
                 } else if target == "preview" {
                     rep = store.preview.snapshot()
+                } else if target == "island" {
+                    rep = Self.islandShot(store)
                 } else if target == "smart-filter" {
                     rep = store.smartFilterWindow.snapshot()
                 } else if hoverCard, let previewRep = store.preview.snapshot(),

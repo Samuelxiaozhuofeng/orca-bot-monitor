@@ -50,6 +50,35 @@ enum Theme {
     static let tableStripeFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.02, da: 0.035)
     static let markdownLink = Color.dyn(0x204F5C, 0x6BBBD0)
 
+    /// 刘海动态岛：贴边岛体永远纯黑（和硬件刘海连成一体），上面的字和点用固定的浅色；展开内卡跟随深浅色。
+    static let islandBlack = Color.dyn(0x000000, 0x000000)
+    static let islandUrgentTop = Color.dyn(0x090606, 0x090606)
+    static let islandUrgentBottom = Color.dyn(0x1B0D0B, 0x1B0D0B)
+    static let islandInk = Color.dyn(0xF4F6F7, 0xF4F6F7)
+    static let islandInk2 = Color.dyn(0xF4F6F7, 0xF4F6F7, la: 0.68, da: 0.68)
+    static let islandGreen = Color.dyn(0x74CDA3, 0x74CDA3)
+    static let islandRust = Color.dyn(0xF29A85, 0xF29A85)
+    static let islandBadgeFill = Color.dyn(0xBE5039, 0xBE5039, la: 0.28, da: 0.28)
+    static let islandBadgeInk = Color.dyn(0xF7B3A2, 0xF7B3A2)
+    static let islandBannerInk = Color.dyn(0xFBE9E4, 0xFBE9E4)
+    static let islandBannerHint = Color.dyn(0xF7B3A2, 0xF7B3A2, la: 0.78, da: 0.78)
+    static let islandBannerLine = Color.dyn(0xF29A85, 0xF29A85, la: 0.14, da: 0.14)
+    static let islandEdge = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.10, da: 0.10)
+    static let islandCapsuleEdge = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.14, da: 0.14)
+    static let islandUrgentEdge = Color.dyn(0xF29A85, 0xF29A85, la: 0.42, da: 0.42)
+    static let islandUnreadEdge = Color.dyn(0xF29A85, 0xF29A85, la: 0.26, da: 0.26)
+    static let islandTagRust = Color.dyn(0xA5402D, 0xF29A85, la: 0.12, da: 0.16)
+    static let islandTagGreen = Color.dyn(0x34805F, 0x74CDA3, la: 0.12, da: 0.16)
+    static let islandButtonFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.82, da: 0.08)
+    static let islandButtonStroke = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.14, da: 0.14)
+    static let islandInputFill = Color.dyn(0xFFFFFF, 0x000000, la: 0.90, da: 0.28)
+    static let islandSentFill = Color.dyn(0x34805F, 0x74CDA3, la: 0.12, da: 0.14)
+    static let islandRecTagFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.22, da: 0.22)
+    /// 调试截图里垫在岛下面的假菜单栏和假刘海。
+    static let nsIslandShotDesk = NSColor.dyn(0xEDE6DE, 0x17222A)
+    static let nsIslandShotMenubar = NSColor.dyn(0xFCF5EE, 0x141E26, la: 0.92, da: 0.92)
+    static let nsIslandShotNotch = NSColor.dyn(0x000000, 0x000000)
+
     static let background = LinearGradient(
         stops: [.init(color: .dyn(0xFCF3EA, 0x1C2831), location: 0),
                 .init(color: .dyn(0xF7F1EA, 0x17222A), location: 0.55),
