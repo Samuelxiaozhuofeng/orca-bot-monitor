@@ -8,20 +8,33 @@ import OrcaMonitorCore
 /// - 面板关着时判定返回同样遵守「不向隐藏面板发 objectWillChange」的省电红线。
 extension MonitorStore {
     func pendingUnreadMarkers(for host: HostRef) -> Set<String> {
-        guard smartFilter.isActive else { return [] }
-        return Set(smartFilterInFlight.values.compactMap { $0.host == host ? $0.marker : nil })
+        var set = silentTurnPendingMarkers(for: host)
+        if smartFilter.isActive {
+            for item in smartFilterInFlight.values where item.host == host {
+                set.insert(item.marker)
+            }
+        }
+        return set
     }
 
     func filteredUnreadMarkers(for host: HostRef) -> Set<String> {
-        guard smartFilter.isActive else { return [] }
-        return smartFilterBook.filteredMarkers(for: host)
+        var set = silentTurnSilentMarkers(for: host)
+        if let read = readUnread.byHost[host.key] {
+            set.formUnion(read)
+        }
+        if smartFilter.isActive {
+            set.formUnion(smartFilterBook.filteredMarkers(for: host))
+        }
+        return set
     }
 
     func allSuppressedUnreadMarkers() -> Set<String> {
-        guard smartFilter.isActive else { return [] }
-        var set = smartFilterBook.filteredMarkers
-        for item in smartFilterInFlight.values {
-            set.insert(item.marker)
+        var set = silentTurnAllSuppressedMarkers()
+        if smartFilter.isActive {
+            set.formUnion(smartFilterBook.filteredMarkers)
+            for item in smartFilterInFlight.values {
+                set.insert(item.marker)
+            }
         }
         return set
     }
@@ -62,6 +75,7 @@ extension MonitorStore {
             for chat in bot.unreadChats {
                 guard !chat.marker.isEmpty else { continue }
                 if readMarkers.contains(chat.marker) { continue }
+                if isHeldOrSilencedBySilentTurn(host: snap.host, marker: chat.marker) { continue }
                 if smartFilterBook.hasJudgment(host: snap.host, marker: chat.marker) { continue }
                 let scoped = SmartFilterBook.scopedKey(host: snap.host, marker: chat.marker)
                 if smartFilterFailed.contains(scoped) || smartFilterInFlight[scoped] != nil { continue }
@@ -115,10 +129,10 @@ extension MonitorStore {
             AppLog.info("智能过滤失败（照常推送）「\(botName)」：\(msg)")
         }
 
-        reapplyAfterSmartFilter(host: host)
+        reapplyAfterUnreadGate(host: host)
     }
 
-    private func reapplyAfterSmartFilter(host: HostRef) {
+    func reapplyAfterUnreadGate(host: HostRef) {
         rebuildPanel()
         guard let snap = hosts[host], snap.reachable, !snap.isLoading, !snap.isStale else { return }
         if host.isRemote && !scanVPS { return }
@@ -149,7 +163,11 @@ extension MonitorStore {
                 for host in hostOrder {
                     guard let snap = hosts[host], snap.reachable, !snap.isLoading, !snap.isStale else { continue }
                     if host.isRemote && !scanVPS { continue }
-                    let events = detector.process(host: snap, pendingUnread: [], filteredUnread: [])
+                    let events = detector.process(
+                        host: snap,
+                        pendingUnread: pendingUnreadMarkers(for: host),
+                        filteredUnread: filteredUnreadMarkers(for: host)
+                    )
                     deliverEvents(events)
                 }
             }

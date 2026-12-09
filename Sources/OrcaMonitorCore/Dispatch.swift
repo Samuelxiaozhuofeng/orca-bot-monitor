@@ -105,10 +105,11 @@ public struct ChatPreview: Hashable, Sendable {
         return one.isEmpty ? nil : one
     }
 
-    /// 系统或工人发来的消息（Orca 转进对话的通知，如以「──── From:」开头），不是主人交代的话。
+    /// 系统或工人发来的消息（Orca 转进对话的通知，如以「──── From:」「[SYSTEM NOTIFICATION」开头），不是主人交代的话。
     public static func isSystemMessage(_ s: String?) -> Bool {
         guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
-        return t.hasPrefix("────") || t.hasPrefix("From:") || t.hasPrefix("[Agent mail") || t.hasPrefix("<task-notification")
+        return t.hasPrefix("────") || t.hasPrefix("From:") || t.hasPrefix("[Agent mail")
+            || t.hasPrefix("<task-notification") || t.hasPrefix("[SYSTEM NOTIFICATION")
     }
 }
 

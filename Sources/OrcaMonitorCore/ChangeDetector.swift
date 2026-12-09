@@ -31,6 +31,8 @@ public struct MonitorEvent: Hashable, Sendable {
 public struct ChangeDetector: Sendable {
     struct HostState: Sendable {
         var workingBots: Set<String> = []
+        /// 上一轮每个在忙 bot 正在跑的对话编号，用来精准定位刚结束的是哪段对话。
+        var workingChatIdsByBot: [String: Set<String>] = [:]
         var workingWorkers: Set<String> = []
         /// 每个 bot 的等你拍板基线；没有这个 bot 的键 = 还没查成功过。
         var needsYouByBot: [String: Set<String>] = [:]
@@ -82,23 +84,52 @@ public struct ChangeDetector: Sendable {
         }
         for name in before.workingBots.subtracting(now.workingBots) {
             guard let bot = botsByName[name] else { continue }
-            // 这条刚结束的回复如果正在等智能过滤或已被过滤，同步按住 / 静音「刚忙完」，防止开工通知先弹出来。
-            if let chatId = bot.lastSaidChatId,
-               let unread = bot.unreadChats.first(where: { $0.sessionId == chatId }) {
-                if pendingUnread.contains(unread.marker) {
-                    now.workingBots.insert(name)
-                    continue
+            // 这条刚结束的回复如果正在等静默检测 / 智能过滤或已被过滤，同步按住 / 静音「刚忙完」，防止噪音或旧话先弹出来。
+            let finishedChatIds = before.workingChatIdsByBot[name] ?? []
+            let candidates: [UnreadChat]
+            if !finishedChatIds.isEmpty {
+                candidates = bot.unreadChats.filter { finishedChatIds.contains($0.sessionId) }
+            } else if let chatId = bot.lastSaidChatId,
+                      let unread = bot.unreadChats.first(where: { $0.sessionId == chatId }) {
+                candidates = [unread]
+            } else {
+                let seen = before.unreadMarkers[name] ?? []
+                candidates = bot.unreadChats.filter { !seen.contains($0.marker) }
+            }
+            var confirmedPick: UnreadChat? = nil
+            if !candidates.isEmpty {
+                let confirmed = candidates.filter {
+                    !pendingUnread.contains($0.marker) && !filteredUnread.contains($0.marker)
                 }
-                if filteredUnread.contains(unread.marker) {
-                    continue
+                if let latest = confirmed.max(by: { ($0.updatedAt ?? .distantPast) < ($1.updatedAt ?? .distantPast) }) {
+                    confirmedPick = latest
+                } else {
+                    if candidates.contains(where: { pendingUnread.contains($0.marker) }) {
+                        now.workingBots.insert(name)
+                        if !finishedChatIds.isEmpty { now.workingChatIdsByBot[name] = finishedChatIds }
+                        continue
+                    }
+                    if candidates.allSatisfy({ filteredUnread.contains($0.marker) }) {
+                        continue
+                    }
                 }
             }
             // 正文是哪段聊天说的，点开和回复就去哪段（不用「未读优先」的默认入口，免得回复发进另一段聊天）。
-            let saidJump: JumpTarget = bot.lastSaid != nil && bot.lastSaidChatId != nil
-                ? .botChat(bot: name, chatId: bot.lastSaidChatId!, host: snap.host, botId: Self.botId(bot.jump)) : bot.jump
+            let saidJump: JumpTarget
+            let bodyText: String
+            if let pick = confirmedPick {
+                saidJump = Self.chatId(pick.jump) != nil
+                    ? pick.jump
+                    : .botChat(bot: name, chatId: pick.sessionId, host: snap.host, botId: Self.botId(bot.jump))
+                bodyText = (pick.fullReply ?? pick.summary).map { Summary.oneLine($0, max: 80) } ?? "去看看它的回复"
+            } else {
+                saidJump = bot.lastSaid != nil && bot.lastSaidChatId != nil
+                    ? .botChat(bot: name, chatId: bot.lastSaidChatId!, host: snap.host, botId: Self.botId(bot.jump)) : bot.jump
+                bodyText = bot.lastSaid.map { Summary.oneLine($0, max: 80) } ?? "去看看它的回复"
+            }
             events.append(MonitorEvent(kind: .botFinished, key: "botdone:\(key):\(name):\(bot.lastActivity?.timeIntervalSince1970 ?? 0)",
                                        title: "「\(name)」\(tag)刚忙完",
-                                       body: bot.lastSaid.map { Summary.oneLine($0, max: 80) } ?? "去看看它的回复",
+                                       body: bodyText,
                                        jump: saidJump, subject: name,
                                        reply: NotificationReply(target: SendTarget(botName: name, host: snap.host, sessionId: Self.chatId(saidJump))),
                                        buttons: NotificationPlan.chat))
@@ -157,7 +188,10 @@ public struct ChangeDetector: Sendable {
     static func state(of snap: HostSnapshot, previous: HostState?) -> HostState {
         var s = HostState()
         for b in snap.bots {
-            if b.isWorking { s.workingBots.insert(b.name) }
+            if b.isWorking {
+                s.workingBots.insert(b.name)
+                if !b.workingChatIds.isEmpty { s.workingChatIdsByBot[b.name] = b.workingChatIds }
+            }
             s.unreadMarkers[b.name] = Set(b.unreadChats.map(\.marker))
             for w in b.workers where w.isWorking { s.workingWorkers.insert(w.sessionId) }
             if snap.staleItemBots.contains(b.name) {
