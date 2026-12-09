@@ -115,12 +115,14 @@ public enum OrcaParser {
                     var bot = bots[name]!
                     bump(&bot.lastActivity, updated)
                     if working {
+                        let friendly = friendlyChatTitle(chatTitle)
                         if (since ?? updated) >= (latestWorking[name]?.0 ?? .distantPast) {
                             latestWorking[name] = (since ?? updated, sid)
                         }
                         bot.isWorking = true
                         bot.workingChatIds.insert(sid)
-                        bot.workingTitles.append(friendlyChatTitle(chatTitle))
+                        bot.workingChatTitles[sid] = friendly
+                        bot.workingTitles.append(friendly)
                         if let s = since { bot.workingSince = min(bot.workingSince ?? s, s) }
                     }
                     if let said, updated >= (latestSaid[name]?.0 ?? .distantPast) {

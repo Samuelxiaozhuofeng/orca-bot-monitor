@@ -68,7 +68,7 @@ final class MonitorStore: ObservableObject {
     }
 
     /// 归档收起的记录（存在本机偏好里）。
-    private var archive = ArchiveBook() {
+    var archive = ArchiveBook() {
         didSet {
             guard archive != oldValue, !Self.isDebugState else { return }
             defaults.set(archive.stamps.mapValues(\.timeIntervalSince1970), forKey: Self.archiveKey)
@@ -130,8 +130,8 @@ final class MonitorStore: ObservableObject {
     /// 控制「稍后提醒」过期清理：手里没提醒或事项集合没变时不查通知中心。
     var reminderGate = ReminderCheckGate()
     let notifier = Notifier()
-    /// 代主人给 bot 发消息（面板里拍板、通知上回复、快速派活）。
     let replies: ReplyCenter
+    let dispatcher = SharedDispatcher()
     let quick: QuickDispatchController
     /// 悬停「等你拍板 / 有未读」卡片时在面板旁浮出的全文预览卡。
     let preview: AttentionPreviewController
@@ -154,7 +154,7 @@ final class MonitorStore: ObservableObject {
         let resolvedSecrets: any SecretStoring = secretStore ?? (debugOrTest ? MemorySecretStore() : KeychainSecretStore())
         self.smartFilter = SmartFilterSettings(defaults: defaults, secrets: resolvedSecrets)
         replies = debugOrTest ? ReplyCenter(sender: MessageSender(runner: DebugSendRunner())) : ReplyCenter()
-        quick = QuickDispatchController(replies: replies, defaults: defaults)
+        quick = QuickDispatchController(replies: replies, dispatcher: dispatcher, defaults: defaults)
         preview = AttentionPreviewController(reader: debugOrTest ? FullMessageReader(runner: DebugSendRunner()) : FullMessageReader())
         preview.setPanelVisible(isPanelVisible)
         island = NotchIslandHub(defaults: defaults)

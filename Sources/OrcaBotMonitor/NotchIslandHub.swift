@@ -29,8 +29,13 @@ final class NotchIslandHub {
     private(set) var computeCount = 0
     /// 刚忙完的机器人（露面 justDoneDuration 秒后自动收回）。
     private(set) var justDone: String?
+    private(set) var justDoneHost: HostRef?
     var justDoneDuration: TimeInterval = 4
     private var justDoneTask: Task<Void, Never>?
+    /// 岛上暂隐的拍板问题标识 → 到点时间（只存在内存，到点用一次性等待触发一次重算，不起轮询）。
+    private var snoozedUntil: [String: Date] = [:]
+    private var snoozeWakeTask: Task<Void, Never>?
+    var snoozeDuration: TimeInterval = 30 * 60
     private var started = false
     private var offscreen = false
     private let defaults: UserDefaults
@@ -65,7 +70,8 @@ final class NotchIslandHub {
             onNeedSync()
         } else {
             justDoneTask?.cancel(); justDoneTask = nil
-            justDone = nil
+            justDone = nil; justDoneHost = nil
+            snoozeWakeTask?.cancel(); snoozeWakeTask = nil
             controller?.teardown()
             controller = nil
             model.update(NotchIsland())
@@ -81,19 +87,69 @@ final class NotchIslandHub {
     }
 
     /// 「干活 → 空闲」那一刻（与「刚忙完」通知同一个变化判定）：岛上没有拍板 / 未读时露面一会儿。
-    func flashJustDone(_ name: String) {
+    func flashJustDone(_ name: String, host: HostRef? = nil) {
         guard enabled, model.state.pages.isEmpty else { return }
         justDone = name
+        justDoneHost = host
         justDoneTask?.cancel()
         let wait = justDoneDuration
         justDoneTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
             self.justDone = nil
+            self.justDoneHost = nil
             self.justDoneTask = nil
             self.onNeedSync()
         }
         onNeedSync()
+    }
+
+    /// 4 秒内鼠标移上刚忙完横幅：立刻停止 4 秒收回计时，等主人悬停展开或移开。
+    func pauseJustDoneTimer() {
+        justDoneTask?.cancel()
+        justDoneTask = nil
+    }
+
+    /// 刚忙完展开看过没打字移开、或发完接话后直接收回，不重新计 4 秒。
+    func clearJustDone() {
+        justDoneTask?.cancel()
+        justDoneTask = nil
+        guard justDone != nil else { return }
+        justDone = nil
+        justDoneHost = nil
+        onNeedSync()
+    }
+
+    /// 当前仍在岛上暂隐的拍板问题标识（面板里的卡片不受影响）。
+    func activeSnoozedKeys(now: Date = Date()) -> Set<String> {
+        Set(snoozedUntil.compactMap { $0.value > now ? $0.key : nil })
+    }
+
+    /// 把一件拍板事项在岛上暂隐 30 分钟；到点用一次性等待触发重算（不轮询）。
+    func snoozeDecision(_ item: NeedsYouItem, now: Date = Date()) {
+        let wake = now.addingTimeInterval(snoozeDuration)
+        for i in 0..<item.askCount {
+            snoozedUntil[item.answerKey(i)] = wake
+        }
+        scheduleNextSnoozeWake(now: now)
+        onNeedSync()
+    }
+
+    private func scheduleNextSnoozeWake(now: Date = Date()) {
+        snoozeWakeTask?.cancel()
+        snoozeWakeTask = nil
+        snoozedUntil = snoozedUntil.filter { $0.value > now }
+        guard let nextWake = snoozedUntil.values.min() else { return }
+        let wait = max(0.05, nextWake.timeIntervalSince(now))
+        snoozeWakeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.snoozeWakeTask = nil
+            let current = Date()
+            self.snoozedUntil = self.snoozedUntil.filter { $0.value > current }
+            self.scheduleNextSnoozeWake(now: current)
+            self.onNeedSync()
+        }
     }
 
     private func ensureController() {

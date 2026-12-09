@@ -23,7 +23,53 @@ extension AppDelegate {
         let c = store.island.controller
         switch pose {
         case "just-done": store.island.justDoneDuration = 600; store.island.flashJustDone("笔记整理")
-        case "busy-expanded", "decision-expanded", "unread-expanded": c?.setExpanded(true)
+        case "busy-expanded", "decision-expanded", "unread-expanded", "decision-snooze":
+            c?.setExpanded(true)
+        case "tabs-unread":
+            c?.setExpanded(true)
+            c?.selectTab(.unread)
+        case "unread-countdown":
+            c?.setExpanded(true)
+            c?.selectTab(.unread)
+            if let p = c?.ui.unreadResolved.page {
+                let target = IslandReplyTarget.forUnread(p)
+                c?.replyUndoDelay = 3
+                c?.updateReplyDraft("好的，我等会儿打开看看效果", for: target.draftKey)
+                _ = c?.submitReply(target)
+            }
+        case "busy-reply":
+            c?.setExpanded(true)
+            c?.selectTab(.busy)
+            if let first = store.island.model.state.busy.first {
+                c?.toggleBusyRow(first.id)
+                let target = IslandReplyTarget.forBusy(first)
+                c?.updateReplyDraft("顺手把外接屏深色也看一眼", for: target.draftKey)
+            }
+        case "recent-tab":
+            c?.setExpanded(true)
+            c?.selectTab(.recent)
+        case "unread-failed":
+            c?.setExpanded(true)
+            c?.selectTab(.unread)
+            if let p = c?.ui.unreadResolved.page {
+                let target = IslandReplyTarget.forUnread(p)
+                c?.updateReplyDraft("帮我再跑一遍打包检查", for: target.draftKey)
+                c?.ui.replySends[target.draftKey] = IslandSendEntry(
+                    target: target, text: "帮我再跑一遍打包检查",
+                    phase: .failed(why: "没发：Orca 没有回应（Orca 开着吗？）", canRetry: true, uncertain: false)
+                )
+            }
+        case "unread-uncertain":
+            c?.setExpanded(true)
+            c?.selectTab(.unread)
+            if let p = c?.ui.unreadResolved.page {
+                let target = IslandReplyTarget.forUnread(p)
+                c?.updateReplyDraft("帮我再跑一遍打包检查", for: target.draftKey)
+                c?.ui.replySends[target.draftKey] = IslandSendEntry(
+                    target: target, text: "帮我再跑一遍打包检查",
+                    phase: .failed(why: "结果不明，可能已发出，先去 Orca 看一眼", canRetry: false, uncertain: true)
+                )
+            }
         case "countdown":
             c?.setExpanded(true)
             if let label = c?.ui.page?.decision?.options.first?.label { c?.choose(label) }
@@ -151,6 +197,26 @@ extension AppDelegate {
                 && abs(busySixOpen.width - IslandGeometry.expandedWidth(.busy, busy: store.island.model.state.busy, screen: c.ui.screen)) <= 0.5
                 && abs(c.frame.width - expectedSix.width) <= 0.5
             ok = ok && busySixOk
+            // 验证四类页签切换 + 行内输入框展开与 Esc 逐级收起（尺寸仍由手动 frame 决定、无布局循环）。
+            store.debugFreeze(hosts: IslandFixtures.hosts("tabs-unread"), loaded: true)
+            await pause(0.25)
+            c.setExpanded(true); await pause(0.25)
+            var tabHeights: [CGFloat] = []
+            for tab in [NotchIsland.Tab.decision, .unread, .busy, .recent] {
+                c.selectTab(tab); await pause(0.2)
+                tabHeights.append(c.frame.height)
+            }
+            c.selectTab(.busy); await pause(0.15)
+            if let firstBusy = store.island.model.state.busy.first {
+                c.toggleBusyRow(firstBusy.id); await pause(0.2)
+            }
+            let busyInputKey = c.panel?.allowsKey == true
+            _ = c.handleKey(.escape); await pause(0.15)
+            let esc1Ok = c.ui.expanded && c.panel?.allowsKey == false
+            _ = c.handleKey(.escape); await pause(0.2)
+            let esc2Ok = !c.ui.expanded && c.panel?.allowsKey == false
+            let tabsOk = tabHeights.allSatisfy { $0 > 120 } && busyInputKey && esc1Ok && esc2Ok
+            ok = ok && tabsOk
             // 回到拍板态验倒数与输入框扣住。
             store.debugFreeze(hosts: IslandFixtures.hosts("decision"), loaded: true)
             await pause(0.3)
@@ -180,17 +246,30 @@ enum IslandFixtures {
     static func hosts(_ pose: String) -> [HostSnapshot] {
         let vps = HostRef.remote("demo-vps")
         var calendar = BotStatus(name: "日程管家", host: .local, isWorking: true, workingTitles: ["整理本周待办与会议纪要"],
-                                 workingSince: ago(8.4))
+                                 workingSince: ago(8.4), workingJump: .botChat(bot: "日程管家", chatId: "demo-home", host: .local))
         calendar.workingChatIds = ["demo-home"]
         let coder = BotStatus(name: "代码助手", host: .local, lastActivity: ago(1),
                               workers: [WorkerStatus(sessionId: "iw1", botName: "代码助手", host: .local, role: "施工工人",
                                                      title: "补充边界场景测试并复查打包脚本", isWorking: true,
                                                      stateSince: ago(3.2), lastSaid: nil, jump: .appOnly)])
-        let unread = BotStatus(name: "代码助手", host: .local, lastActivity: ago(0.5), hasUnread: true,
+        var unread = BotStatus(name: "代码助手", host: .local, lastActivity: ago(0.5),
+                               lastSaid: "新版本已通过全部检查，打包脚本和省电守卫测试全部绿灯。",
+                               hasUnread: true,
                                unreadSummary: "新版本已通过全部检查，打包脚本和省电守卫测试全部绿灯。",
                                unreadChats: [UnreadChat(sessionId: "demo-code", marker: "demo-code@1",
                                                         summary: "新版本已通过全部检查，打包脚本和省电守卫测试全部绿灯。",
-                                                        updatedAt: ago(0.5), jump: .appOnly)])
+                                                        updatedAt: ago(0.5), jump: .appOnly, chatTitle: "刘海直接回复改造")],
+                               lastTopic: "刘海直接回复改造")
+        unread.lastSaidChatId = "demo-code"
+        var noteRecent = BotStatus(name: "笔记整理", host: .local, lastActivity: ago(3),
+                                   lastSaid: "今天的 6 篇阅读摘录已按主题归好类，提炼出 3 条待回顾问题。", lastTopic: "主对话")
+        noteRecent.lastSaidChatId = "demo-note-1"
+        var mediaRecent = BotStatus(name: "媒体助手", host: .local, lastActivity: ago(18),
+                                    lastSaid: "播放页倍速切换已合并并通过全部检查，可以直接验收。", lastTopic: "播放页改造")
+        mediaRecent.lastSaidChatId = "demo-media-1"
+        var vpsRecent = BotStatus(name: "云端助手", host: vps, lastActivity: ago(65),
+                                  lastSaid: "夜间构建缓存已巡检完成，当前磁盘剩余 42 GB。", lastTopic: "夜间日志归档")
+        vpsRecent.lastSaidChatId = "demo-vps-1"
         func item(_ uid: String, _ bot: String, _ host: HostRef, _ title: String, _ q: String, _ ctx: String,
                   _ opts: [String], minutes: Double) -> NeedsYouItem {
             NeedsYouItem(uid: uid, questionKey: "q-\(uid)", botName: bot, host: host, title: title, summary: ctx,
@@ -198,7 +277,9 @@ enum IslandFixtures {
                          decisions: [Decision(prompt: q, options: opts.enumerated().map { .init(label: $1, recommended: $0 == 0) })])
         }
         switch pose {
-        case "idle", "just-done":
+        case "just-done":
+            return [HostSnapshot(host: .local, reachable: true, bots: [noteRecent])]
+        case "idle":
             return [HostSnapshot(host: .local, reachable: true, bots: [])]
         case "busy-one":
             return [HostSnapshot(host: .local, reachable: true, bots: [calendar])]
@@ -214,6 +295,25 @@ enum IslandFixtures {
             return [HostSnapshot(host: .local, reachable: true, bots: [calendar, coderPlain] + extras)]
         case "unread-expanded":
             return [HostSnapshot(host: .local, reachable: true, bots: [unread])]
+        case "tabs-unread", "unread-countdown", "busy-reply", "recent-tab", "decision-snooze", "unread-failed", "unread-uncertain":
+            let items = [
+                item("d1", "文档助手", .local, "调整默认定时检查间隔", "默认定时检查间隔设成多少秒？",
+                     "三种档位都已测通，默认值等你拍板。", ["30 秒", "15 秒", "60 秒"], minutes: 6),
+                item("d2", "代码助手", .local, "外接显示器胶囊位置确认", "外接显示器没有刘海时，胶囊放屏幕顶部正中可以吗？",
+                     "已避开左侧应用菜单和右侧系统图标。", ["放顶部正中", "仅在刘海屏显示"], minutes: 4),
+            ]
+            var vpsUnread = BotStatus(name: "云端助手", host: vps, lastActivity: ago(2), hasUnread: true,
+                                      unreadSummary: "夜间构建缓存已巡检完成，磁盘剩余 42 GB。",
+                                      unreadChats: [UnreadChat(sessionId: "demo-vps-u1", marker: "demo-vps-u1@1",
+                                                               summary: "夜间构建缓存已巡检完成，磁盘剩余 42 GB。",
+                                                               updatedAt: ago(2), jump: .appOnly, chatTitle: "主对话")])
+            vpsUnread.lastSaid = vpsRecent.lastSaid
+            vpsUnread.lastTopic = vpsRecent.lastTopic
+            vpsUnread.lastSaidChatId = vpsRecent.lastSaidChatId
+            return [
+                HostSnapshot(host: .local, reachable: true, bots: [calendar, coder, unread, noteRecent, mediaRecent], needsYou: items),
+                HostSnapshot(host: vps, reachable: true, bots: [vpsUnread])
+            ]
         default:
             let items = [
                 item("d1", "文档助手", .local, "调整默认定时检查间隔", "默认定时检查间隔设成多少秒？",

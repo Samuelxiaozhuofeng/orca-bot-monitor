@@ -3,57 +3,20 @@ import AppKit
 import Combine
 import OrcaMonitorCore
 
-/// 岛窗口：不抢焦点的浮窗；只有主人点了「自己写回复…」才临时允许成为键盘窗口。
-/// 不加 fullScreenAuxiliary（第一版不盖在全屏应用上）；不让系统把它挤出菜单栏那一条。
-final class NotchIslandPanel: NSPanel {
-    var allowsKey = false
-    override var canBecomeKey: Bool { allowsKey }
-    override var canBecomeMain: Bool { false }
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-}
-
-/// 岛上按钮要走的现有路径（跳转、本机标已读、打开快速派活回复）。
-struct IslandActions {
-    var jump: (JumpTarget) -> Void = { _ in }
-    var markRead: (PanelModel.Attention) -> Void = { _ in }
-    var reply: (PanelModel.Attention, String?) -> Void = { _, _ in }
-}
-
-/// 岛上「看得见的交互状态」：展开没有、眼前是哪一页、输入框、草稿、未读全文。
+/// 刘海动态岛窗口与交互：显隐、定位、悬停展开收起（150 / 280ms）、轻页签、拍板与直接回复。
+/// 省电：不起任何常驻定时器；只有悬停进出、刚忙完收回、展开倒数等一次性等待。
 @MainActor
-final class IslandUIState: ObservableObject {
-    @Published var expanded = false
-    @Published var resolved = IslandPager.Resolved(page: nil, index: nil, total: 0)
-    @Published var inputOpen = false
-    /// 草稿按页记（属于哪一件就只发给哪一件）。
-    @Published var drafts: [String: String] = [:]
-    @Published var unreadContent: [String: AttentionPreviewModel.Content] = [:]
-    /// 眼前显示的状态（正扣着一页时以那一页为准）。
-    @Published var mode: NotchIsland.Mode = .hidden
-    @Published var screen: IslandGeometry.Screen = .external(.zero)
-    @Published var contentWidth: CGFloat = 0
-    @Published var reduceMotion = false
-    /// 每次打开输入框加一，让输入框重新拿焦点。
-    @Published var focusToken = 0
-
-    var page: NotchIsland.Page? { resolved.page }
-
-    /// 未读全文的键：机器 + 未读 marker（同一机器人换了对话或有新回复，marker 就变，当新内容重读）。
-    static func unreadKey(_ p: NotchIsland.Page) -> String {
-        FullMessageReader.cacheKey(host: p.attention.host, marker: p.attention.unreadMarkers.first ?? p.id)
-    }
-    var isExternal: Bool { if case .external = screen { return true }; return false }
-}
-
-/// 刘海动态岛窗口与交互：显隐、定位、悬停展开收起（150 / 280ms）、翻页、拍板发送（共用面板的回答标识与 3 秒撤销）。
-/// 省电：不起任何常驻定时器；只有悬停进出、刚忙完收回、展开时的倒数（由视图里的 TimelineView 每秒变一次）几种一次性等待。
-@MainActor
-final class NotchIslandController: NSObject {
+final class NotchIslandController: NSObject, NSWindowDelegate {
     let model: NotchIslandModel
     let ui = IslandUIState()
     let replies: ReplyCenter
     let reader: FullMessageReader
+    let dispatcher: SharedDispatcher
     var actions = IslandActions()
+    /// 自由文本回复的发送执行器（默认走 ReplyCenter.dispatch；单测可替换）。
+    var replyDispatch: ((DispatchRequest) async -> Result<DispatchReceipt, DispatchFailure>)?
+    var replyUndoDelay: TimeInterval
+    var replyLinger: TimeInterval = 1.2
 
     var hoverInDelay: TimeInterval = 0.15
     var hoverOutDelay: TimeInterval = 0.28
@@ -74,19 +37,25 @@ final class NotchIslandController: NSObject {
     private var placing = false
     private var pendingDuration: TimeInterval?
     private var showGeneration = 0
-    var heldPage: NotchIsland.Page?
-    var lastIndex = 0
+    var heldDecisionPage: NotchIsland.Page?
+    var lastDecisionIndex = 0
+    var heldUnreadPage: NotchIsland.Page?
+    var lastUnreadIndex = 0
     private var expandTask: Task<Void, Never>?
     private var collapseTask: Task<Void, Never>?
     var loadTask: Task<Void, Never>?
+    var replyTasks: [String: Task<Void, Never>] = [:]
+    var keyMonitor: Any?
     private var outboxSink: AnyCancellable?
     private var lingerTask: Task<Void, Never>?
     private var wheelMonitor: Any?
     private var wheelAccum: CGFloat = 0
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
-    init(model: NotchIslandModel, replies: ReplyCenter, reader: FullMessageReader) {
+    init(model: NotchIslandModel, replies: ReplyCenter, reader: FullMessageReader, dispatcher: SharedDispatcher? = nil) {
         self.model = model; self.replies = replies; self.reader = reader
+        self.dispatcher = dispatcher ?? SharedDispatcher()
+        self.replyUndoDelay = replies.undoDelay
         super.init()
     }
 
@@ -114,8 +83,11 @@ final class NotchIslandController: NSObject {
         observers = []
         cancelHoverTasks()
         loadTask?.cancel(); loadTask = nil
+        for (_, t) in replyTasks { t.cancel() }
+        replyTasks = [:]
+        removeKeyMonitor()
         stopExpandedHelpers()
-        if let p = panel { p.allowsKey = false; p.orderOut(nil); p.close() }
+        if let p = panel { p.delegate = nil; p.allowsKey = false; p.orderOut(nil); p.close() }
         panel = nil; host = nil
         isShown = false
     }
@@ -161,7 +133,7 @@ final class NotchIslandController: NSObject {
         scheduleCollapseIfFree()
     }
 
-    static func expandable(_ m: NotchIsland.Mode) -> Bool { m == .busy || m == .decision || m == .unread }
+    static func expandable(_ m: NotchIsland.Mode) -> Bool { m != .hidden }
 
     /// 按当前状态摆好窗口（显示 / 隐藏 / 改尺寸）。
     func render(duration: TimeInterval) {
@@ -173,28 +145,13 @@ final class NotchIslandController: NSObject {
         }
         let nextWidth = targetSize().width
         if ui.contentWidth != nextWidth { ui.contentWidth = nextWidth }
-        if ui.expanded, let p = ui.page, !p.isDecision { loadUnread(p) }
+        if ui.expanded, ui.activeTab == .unread, let p = ui.unreadResolved.page { loadUnread(p) }
         if !isShown { show() } else { place(duration: duration) }
     }
 
-    /// 眼前这一页：认页的标识，倒数 / 发送中 / 有草稿时扣住原来那一件不换人。
-    func resolvePage() {
-        var selected = ui.page?.id
-        let holding = selected.map(isHolding) ?? false
-        if !ui.expanded && !holding { selected = nil; lastIndex = 0 }
-        let r = IslandPager.resolve(pages: model.state.pages, selected: selected, held: heldPage,
-                                    holding: holding, lastIndex: lastIndex)
-        heldPage = r.page
-        if let i = r.index { lastIndex = i }
-        if r != ui.resolved { ui.resolved = r }
-        // 正扣着的那一页已不在队列里（倒数 / 发送中 / 输入框开着）：按那一页继续显示，交互结束再按新状态来。
-        let mode: NotchIsland.Mode = r.orphaned ? (r.page?.isDecision == true ? .decision : .unread) : model.state.mode
-        if ui.mode != mode { ui.mode = mode }
-    }
-
-    /// 这一页要不要扣住：输入框开着，或它的回答正在倒数 / 发送 / 刚发出（「已发给…」还在显示）。
+    /// 这一页拍板要不要扣住：输入框开着，或它的回答正在倒数 / 发送 / 刚发出（「已发给…」还在显示）。
     func isHolding(_ id: String) -> Bool {
-        if ui.inputOpen && ui.page?.id == id { return true }
+        if ui.inputOpen && ui.decisionResolved.page?.id == id { return true }
         guard let e = replies.entry(id) else { return false }
         switch e.phase {
         case .counting, .sending: return true
@@ -203,13 +160,17 @@ final class NotchIslandController: NSObject {
         }
     }
 
-    var isHeldOpen: Bool { ui.page.map { isHolding($0.id) } ?? false }
+    var isHeldOpen: Bool {
+        if let pid = ui.decisionResolved.page?.id, isHolding(pid) { return true }
+        return isHoldingAnyReply
+    }
 
     // MARK: - 悬停
 
     func pointerEntered() {
         hovering = true
         collapseTask?.cancel(); collapseTask = nil
+        if ui.mode == .justDone { actions.pauseJustDone() }
         guard !ui.expanded, Self.expandable(ui.mode) else { return }
         expandTask?.cancel()
         let d = hoverInDelay
@@ -224,7 +185,23 @@ final class NotchIslandController: NSObject {
     func pointerExited() {
         hovering = false
         expandTask?.cancel(); expandTask = nil
-        scheduleCollapseIfFree()
+        if !ui.expanded && ui.mode == .justDone {
+            scheduleJustDoneDismiss()
+        } else {
+            scheduleCollapseIfFree()
+        }
+    }
+
+    private func scheduleJustDoneDismiss() {
+        guard collapseTask == nil else { return }
+        let d = hoverOutDelay
+        collapseTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(d * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.collapseTask = nil
+            guard !self.hovering, !self.ui.expanded, self.ui.mode == .justDone else { return }
+            self.actions.clearJustDone()
+        }
     }
 
     func scheduleCollapseIfFree() {
@@ -247,20 +224,28 @@ final class NotchIslandController: NSObject {
     func setExpanded(_ on: Bool) {
         guard ui.expanded != on else { return }
         if on && !Self.expandable(ui.mode) { return }
+        let wasJustDone = ui.mode == .justDone
         ui.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         ui.expanded = on
         if on {
+            ui.activeTab = model.state.defaultTab ?? ui.activeTab
+            ui.expandedBusyId = nil
+            ui.expandedRecentId = nil
             startExpandedHelpers()
         } else {
-            if ui.inputOpen { closeInput() }
+            if ui.inputOpen { ui.inputOpen = false }
+            ui.expandedBusyId = nil
+            ui.expandedRecentId = nil
+            if ui.hasKeyboard || ui.focusedDraftKey != nil || panel?.allowsKey == true { relinquishKeyboard() }
             stopExpandedHelpers()
             loadTask?.cancel(); loadTask = nil
+            if wasJustDone && !isHeldOpen { actions.clearJustDone() }
         }
         measuredHeight = 0
         resolvePage()
         let nextWidth = targetSize().width
         if ui.contentWidth != nextWidth { ui.contentWidth = nextWidth }
-        if on, let p = ui.page, !p.isDecision { loadUnread(p) }
+        if on, ui.activeTab == .unread, let p = ui.unreadResolved.page { loadUnread(p) }
         // 先在布局周期之外把新内容量一遍（视图把高度报回 contentHeightChanged），再一次性设好窗口尺寸。
         if isShown { host?.layoutSubtreeIfNeeded() }
         pendingDuration = on ? 0.22 : 0.18
@@ -435,6 +420,7 @@ final class NotchIslandController: NSObject {
         p.isReleasedWhenClosed = false
         p.isMovable = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        p.delegate = self
         let root = NotchIslandRoot(model: model, ui: ui, replies: replies, act: IslandViewActions(self))
         let host = FirstMouseHostingView(rootView: root)
         // 照抄悬停浮卡：关掉自动调窗 + 普通 NSView 容器，窗口尺寸只由 place() 手动设。
@@ -447,6 +433,15 @@ final class NotchIslandController: NSObject {
         p.contentView = container
         self.host = host
         return p
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard let p = panel, notification.object as? NSWindow === p else { return }
+        removeKeyMonitor()
+        p.allowsKey = false
+        ui.hasKeyboard = false
+        if ui.focusedDraftKey != nil { ui.focusedDraftKey = nil }
+        scheduleCollapseIfFree()
     }
 
     /// 宿主视图的自动调窗选项（单测断言已关闭）。

@@ -74,6 +74,13 @@ enum Theme {
     static let islandInputFill = Color.dyn(0xFFFFFF, 0x000000, la: 0.90, da: 0.28)
     static let islandSentFill = Color.dyn(0x34805F, 0x74CDA3, la: 0.12, da: 0.14)
     static let islandRecTagFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.22, da: 0.22)
+    static let islandTabHover = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.06, da: 0.06)
+    static let islandTabActive = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.92, da: 0.14)
+    static let islandErrorFill = Color.dyn(0xA5402D, 0xF29A85, la: 0.10, da: 0.12)
+    static let islandDraftPillFill = Color.dyn(0x204F5C, 0x72C1D6, la: 0.10, da: 0.16)
+    static let islandKbdPillFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.12, da: 0.12)
+    static let islandRowActiveFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.92, da: 0.10)
+    static let islandInputFocusRing = Color.dyn(0x204F5C, 0x72C1D6, la: 0.14, da: 0.22)
     /// 调试截图里垫在岛下面的假菜单栏和假刘海。
     static let nsIslandShotDesk = NSColor.dyn(0xEDE6DE, 0x17222A)
     static let nsIslandShotMenubar = NSColor.dyn(0xFCF5EE, 0x141E26, la: 0.92, da: 0.92)
