@@ -3,7 +3,7 @@ import AppKit
 import OrcaMonitorCore
 
 /// 刘海动态岛的调试入口（只在带调试参数启动时用，说明见 DebugSupport.swift 顶部）：
-/// - `--debug-island=idle|busy-one|busy-multi|busy-expanded|decision|decision-expanded|countdown|unread-expanded|just-done`：摆姿态
+/// - `--debug-island=idle|busy-one|busy-multi|busy-six|busy-expanded|decision|decision-expanded|countdown|unread-expanded|just-done`：摆姿态
 /// - `--debug-island-screen=external`：外接屏胶囊；`--debug-island-notch=185x32`：假刘海宽高（默认按本机 16 寸 185×32）
 /// - 配 `--debug-state=island --debug-shot=<路径> --debug-shot-target=island`：在背后画成图片（垫一条假菜单栏和假刘海），不上屏、不激活
 /// - `--debug-verify-island`：全透明、不接鼠标，反复展开收起 / 翻页 / 倒数撤销 / 开关输入框，正常退出 0
@@ -64,7 +64,14 @@ extension AppDelegate {
         let island = c.snapshot()
         let size = island?.size ?? NSSize(width: 0, height: 0)
         let scale: CGFloat = 2
-        let w = max(560, size.width + 140), h = max(120, size.height + 70)
+        let w: CGFloat
+        if case .notch(let n, _) = c.ui.screen {
+            let maxSide = max(n.minX - c.frame.minX, c.frame.maxX - n.maxX)
+            w = max(560, n.width + maxSide * 2 + 140)
+        } else {
+            w = max(560, size.width + 140)
+        }
+        let h = max(120, size.height + 70)
         guard let canvas = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(w * scale), pixelsHigh: Int(h * scale),
                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
@@ -78,7 +85,7 @@ extension AppDelegate {
             if case .external = c.ui.screen { external = true } else { external = false }
             let barH: CGFloat = external ? 24 : IslandGeometry.wingsHeight(c.ui.screen)
             Theme.nsIslandShotMenubar.setFill(); NSRect(x: 0, y: h - barH, width: w, height: barH).fill()
-            if case .notch(let n) = c.ui.screen {
+            if case .notch(let n, _) = c.ui.screen {
                 Theme.nsIslandShotNotch.setFill()
                 let r = NSRect(x: (w - n.width) / 2, y: h - n.height, width: n.width, height: n.height)
                 NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10).fill()
@@ -86,9 +93,16 @@ extension AppDelegate {
             }
             if let island {
                 let top: CGFloat = external ? IslandGeometry.capsuleTopGap : 0
-                let r = NSRect(x: (w - size.width) / 2, y: h - top - size.height, width: size.width, height: size.height)
+                let x: CGFloat
+                if case .notch(let n, _) = c.ui.screen {
+                    x = (w - n.width) / 2 + (c.frame.minX - n.minX)
+                } else {
+                    x = (w - size.width) / 2
+                }
+                let r = NSRect(x: x, y: h - top - size.height, width: size.width, height: size.height)
                 // 截图时透明的圆角会被画成白色：按岛的外形裁一下。
-                let shape = IslandShape(external: external, expanded: c.ui.expanded, banner: store.island.model.state.mode == .decision)
+                let shape = IslandShape(external: external, expanded: c.ui.expanded,
+                                        banner: store.island.model.state.mode == .decision && !c.ui.expanded)
                 let path = shape.path(in: CGRect(origin: .zero, size: r.size))
                 NSGraphicsContext.saveGraphicsState()
                 let flip = NSAffineTransform(); flip.translateX(by: r.minX, yBy: r.maxY); flip.scaleX(by: 1, yBy: -1)
@@ -121,10 +135,25 @@ extension AppDelegate {
                 let open = c.frame
                 if i % 3 == 1 { c.next(); await pause(0.2) }
                 c.setExpanded(false); await pause(0.25)
-                if abs(open.width - IslandGeometry.expandedWidth(.decision, multiBusy: true, screen: c.ui.screen)) > 0.5
+                if abs(open.width - IslandGeometry.expandedWidth(.decision, busy: store.island.model.state.busy, screen: c.ui.screen)) > 0.5
                     || open.height < collapsed.height + 60 || abs(c.frame.width - collapsed.width) > 0.5 { ok = false }
                 log.append("\(Int(open.width))x\(Int(open.height))→\(Int(c.frame.width))x\(Int(c.frame.height))")
             }
+            // 再验多忙（左翼非对称）展开与收起尺寸回到原位。
+            store.debugFreeze(hosts: IslandFixtures.hosts("busy-six"), loaded: true)
+            await pause(0.3)
+            let busySixCollapsed = c.frame
+            let expectedSix = IslandGeometry.collapsedSize(.busy, busy: store.island.model.state.busy, screen: c.ui.screen)
+            c.setExpanded(true); await pause(0.3)
+            let busySixOpen = c.frame
+            c.setExpanded(false); await pause(0.25)
+            let busySixOk = abs(busySixCollapsed.width - expectedSix.width) <= 0.5
+                && abs(busySixOpen.width - IslandGeometry.expandedWidth(.busy, busy: store.island.model.state.busy, screen: c.ui.screen)) <= 0.5
+                && abs(c.frame.width - expectedSix.width) <= 0.5
+            ok = ok && busySixOk
+            // 回到拍板态验倒数与输入框扣住。
+            store.debugFreeze(hosts: IslandFixtures.hosts("decision"), loaded: true)
+            await pause(0.3)
             // 倒数中、输入框开着时，鼠标移开也不收。
             c.setExpanded(true); await pause(0.3)
             if let label = c.ui.page?.decision?.options.first?.label { c.choose(label) }
@@ -175,6 +204,14 @@ enum IslandFixtures {
             return [HostSnapshot(host: .local, reachable: true, bots: [calendar])]
         case "busy-multi", "busy-expanded":
             return [HostSnapshot(host: .local, reachable: true, bots: [calendar, coder])]
+        case "busy-six":
+            let extras = ["文档助手", "笔记整理", "云端助手", "测试助手"].enumerated().map { idx, name in
+                BotStatus(name: name, host: .local, isWorking: true, workingTitles: ["处理第 \(idx + 3) 项任务"],
+                          workingSince: ago(Double(7 - idx)))
+            }
+            let coderPlain = BotStatus(name: "代码助手", host: .local, isWorking: true, workingTitles: ["补充边界场景测试"],
+                                       workingSince: ago(7.5))
+            return [HostSnapshot(host: .local, reachable: true, bots: [calendar, coderPlain] + extras)]
         case "unread-expanded":
             return [HostSnapshot(host: .local, reachable: true, bots: [unread])]
         default:
