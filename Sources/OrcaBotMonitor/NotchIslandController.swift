@@ -171,7 +171,8 @@ final class NotchIslandController: NSObject {
             hide()
             return
         }
-        ui.contentWidth = targetSize().width
+        let nextWidth = targetSize().width
+        if ui.contentWidth != nextWidth { ui.contentWidth = nextWidth }
         if ui.expanded, let p = ui.page, !p.isDecision { loadUnread(p) }
         if !isShown { show() } else { place(duration: duration) }
     }
@@ -257,7 +258,8 @@ final class NotchIslandController: NSObject {
         }
         measuredHeight = 0
         resolvePage()
-        ui.contentWidth = targetSize().width
+        let nextWidth = targetSize().width
+        if ui.contentWidth != nextWidth { ui.contentWidth = nextWidth }
         if on, let p = ui.page, !p.isDecision { loadUnread(p) }
         // 先在布局周期之外把新内容量一遍（视图把高度报回 contentHeightChanged），再一次性设好窗口尺寸。
         if isShown { host?.layoutSubtreeIfNeeded() }
@@ -325,12 +327,17 @@ final class NotchIslandController: NSObject {
     // MARK: - 窗口
 
     func targetSize() -> CGSize {
-        let st = model.state, multi = st.busy.count > 1
-        let collapsed = IslandGeometry.collapsedSize(ui.mode, multiBusy: multi, screen: ui.screen)
-        guard ui.expanded else { return collapsed }
-        let w = IslandGeometry.expandedWidth(ui.mode, multiBusy: multi, screen: ui.screen)
-        let h = measuredHeight > 0 ? measuredHeight : collapsed.height + 60
+        let layout = IslandGeometry.collapsedLayout(ui.mode, busy: model.state.busy, screen: ui.screen)
+        guard ui.expanded else { return layout.size }
+        let w = IslandGeometry.expandedWidth(ui.mode, busy: model.state.busy, screen: ui.screen)
+        let h = measuredHeight > 0 ? measuredHeight : layout.size.height + 60
         return CGSize(width: w, height: ceil(h))
+    }
+
+    func targetFrame() -> CGRect {
+        let layout = IslandGeometry.collapsedLayout(ui.mode, busy: model.state.busy, screen: ui.screen)
+        let size = targetSize()
+        return IslandGeometry.frame(size: size, leftWing: ui.expanded ? nil : layout.leftWing, screen: ui.screen)
     }
 
     var frame: NSRect { panel?.frame ?? .zero }
@@ -345,11 +352,11 @@ final class NotchIslandController: NSObject {
         guard let p = panel else { return }
         isShown = true
         showGeneration += 1
-        let f = IslandGeometry.frame(size: targetSize(), screen: ui.screen)
+        let f = targetFrame()
         if offscreen { p.setFrame(f, display: true); return }
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         var start = f
-        if !reduce, case .notch(let n) = ui.screen {
+        if !reduce, case .notch(let n, _) = ui.screen {
             start = NSRect(x: n.midX - n.width / 2, y: f.minY, width: n.width, height: f.height)
         }
         p.setFrame(start, display: false)
@@ -400,8 +407,8 @@ final class NotchIslandController: NSObject {
         guard isShown, let p = panel, !placing else { return }
         placing = true
         defer { placing = false; pendingDuration = nil }
-        ui.contentWidth = targetSize().width
-        let f = IslandGeometry.frame(size: targetSize(), screen: ui.screen)
+        let f = targetFrame()
+        if ui.contentWidth != f.width { ui.contentWidth = f.width }
         guard f != p.frame else { return }
         if offscreen || duration <= 0 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             p.setFrame(f, display: true)

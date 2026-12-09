@@ -35,10 +35,15 @@ struct NotchIslandFlowTests {
                      decisions: [Decision(prompt: "问题 \(uid)", options: options.map { .init(label: $0) })])
     }
 
-    private func busy(_ name: String, working: Bool = true) -> BotStatus {
+    private func busy(_ name: String, working: Bool = true, workers: [WorkerStatus] = []) -> BotStatus {
         BotStatus(name: name, host: .local, isWorking: working, workingTitles: working ? ["干活"] : [],
                   workingSince: working ? Date().addingTimeInterval(-300) : nil, lastActivity: Date().addingTimeInterval(-300),
-                  lastSaid: working ? nil : "做完了")
+                  lastSaid: working ? nil : "做完了", workers: workers)
+    }
+
+    private func worker(_ sid: String, bot: String?) -> WorkerStatus {
+        WorkerStatus(sessionId: sid, botName: bot, host: .local, role: "施工工人", title: "施工",
+                     isWorking: true, stateSince: Date().addingTimeInterval(-120), lastSaid: nil, jump: .appOnly)
     }
 
     private func host(_ bots: [BotStatus], _ items: [NeedsYouItem] = []) -> HostSnapshot {
@@ -79,6 +84,62 @@ struct NotchIslandFlowTests {
         store.receive(host([busy("甲")], [item("x", minutesAgo: 1)]))
         #expect(islandPublishes == 2)
         #expect(storePublishes == 0)
+    }
+
+    @Test("多虎鲸左翼：组成没变不发布；多了一个工人立即更新且宽度同步，单忙宽度不变、多忙展开收起尺寸准确")
+    func busyFlockPublishAndSizes() async {
+        _ = NSApplication.shared
+        let store = makeStore()
+        var publishes = 0
+        let sink = store.island.model.objectWillChange.sink { publishes += 1 }
+        defer { sink.cancel() }
+        store.island.makeController = {
+            let c = NotchIslandController(model: store.island.model, replies: store.replies, reader: store.preview.reader)
+            c.screenOverride = protoScreen
+            return c
+        }
+        store.island.start(offscreen: true)
+        let c = store.island.controller!
+
+        store.receive(host([busy("甲")]))
+        #expect(publishes == 1)
+        #expect(c.frame.size == CGSize(width: 254, height: 32), "单个忙宽度与原来一致不变")
+        for _ in 0..<3 { store.receive(host([busy("甲")])) }
+        #expect(publishes == 1, "组成没变不发布")
+
+        // 多了一个工人：状态不等 → 发布更新，左翼紧凑加宽。
+        let withWorker = busy("甲", workers: [worker("w1", bot: "甲")])
+        store.receive(host([withWorker]))
+        #expect(publishes == 2, "多了一个工人会更新")
+        let widthWithWorker = c.frame.width
+        #expect(widthWithWorker > 254 && widthWithWorker < 270)
+        store.receive(host([withWorker]))
+        #expect(publishes == 2, "带工人组成没变不再发布")
+
+        // 六个在忙：展开 420、收起回到精确多忙宽度。
+        let six = (1...6).map { busy("机\($0)") }
+        store.receive(host(six))
+        let sixCollapsed = c.frame
+        let expectedSix = IslandGeometry.collapsedSize(.busy, busy: store.island.model.state.busy, screen: protoScreen)
+        #expect(sixCollapsed.size == expectedSix)
+        c.setExpanded(true); await spin(0.05)
+        #expect(c.frame.width == 420)
+        #expect(c.frame.height > 120)
+        c.setExpanded(false); await spin(0.05)
+        #expect(c.frame == sixCollapsed, "收起后回到原来的位置与宽度")
+
+        // 185pt 刘海 + 4 机器人各带 1 工人：展开窗口必须完整覆盖收起窗口范围。
+        let notch185 = IslandGeometry.screen(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), safeTop: 32,
+                                             leftAreaWidth: 771.5, rightAreaWidth: 771.5)
+        c.screenOverride = notch185
+        c.refreshScreen()
+        let fourWithWorkers = (1...4).map { i in busy("队\(i)", workers: [worker("fw\(i)", bot: "队\(i)")]) }
+        store.receive(host(fourWithWorkers))
+        let fourCollapsed = c.frame
+        c.setExpanded(true); await spin(0.05)
+        #expect(c.frame.contains(fourCollapsed), "展开窗口范围必须完整覆盖收起态最左侧虎鲸")
+        c.setExpanded(false); await spin(0.05)
+        #expect(c.frame == fourCollapsed)
     }
 
     @Test("齿轮里关掉岛：不建窗口、不算岛的状态；再打开立即按最新数据算一次")

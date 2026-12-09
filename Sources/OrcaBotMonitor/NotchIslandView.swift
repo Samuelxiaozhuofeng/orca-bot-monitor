@@ -129,39 +129,66 @@ struct IslandOrca: View {
 }
 
 /// 两翼：左翼小虎鲸 + 状态点（+ 字），右翼极简进度；中间给刘海留空。未悬停时绝不放大。
+/// 收起态「正在干活」左翼并排画在忙机器人与工人虎鲸群 + 单个静止绿点，其余模式与展开态不变。
 struct IslandWings: View {
     let state: NotchIsland
     @ObservedObject var ui: IslandUIState
 
     var body: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 6) { left }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Color.clear.frame(width: IslandGeometry.notchGap(ui.screen))
-            HStack(spacing: 6) { right }
-                .frame(maxWidth: .infinity, alignment: .trailing)
+        let layout = IslandGeometry.collapsedLayout(ui.mode, busy: state.busy, screen: ui.screen)
+        Group {
+            if ui.isExternal {
+                HStack(spacing: 0) {
+                    HStack(spacing: 6) { left(layout.flock) }
+                        .layoutPriority(1)
+                    Spacer(minLength: IslandGeometry.notchGap(ui.screen))
+                    HStack(spacing: 6) { right }
+                }
+                .padding(.horizontal, IslandGeometry.externalPadding)
+            } else if ui.expanded {
+                HStack(spacing: 0) {
+                    HStack(spacing: 6) { left(layout.flock) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Color.clear.frame(width: IslandGeometry.notchGap(ui.screen))
+                    HStack(spacing: 6) { right }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.horizontal, IslandGeometry.wingPadding)
+            } else {
+                HStack(spacing: 0) {
+                    HStack(spacing: 6) { left(layout.flock) }
+                        .padding(.leading, IslandGeometry.wingPadding)
+                        .frame(width: max(0, layout.leftWing - 2), alignment: .leading)
+                    Color.clear.frame(width: IslandGeometry.notchGap(ui.screen))
+                    HStack(spacing: 6) { right }
+                        .padding(.trailing, IslandGeometry.wingPadding)
+                        .frame(width: max(0, layout.rightWing - 2), alignment: .trailing)
+                }
+            }
         }
         .lineLimit(1)
-        .padding(.horizontal, ui.isExternal ? 11 : IslandGeometry.wingPadding)
         .frame(height: IslandGeometry.wingsHeight(ui.screen))
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var left: some View {
-        IslandOrca()
+    @ViewBuilder private func left(_ flock: IslandBusyFlock) -> some View {
         switch ui.mode {
+        case .busy where !ui.expanded:
+            IslandBusyFlockView(flock: flock)
         case .busy:
+            IslandOrca()
             dot(Theme.islandGreen)
-            if ui.expanded {
-                title(state.busy.count > 1 ? "\(state.busy.count) 个在忙" : (state.busy.first?.name ?? ""))
-            }
+            title(state.busy.count > 1 ? "\(state.busy.count) 个在忙" : (state.busy.first?.name ?? ""))
         case .decision:
+            IslandOrca()
             dot(Theme.islandRust)
             title("等你拍板")
         case .unread:
+            IslandOrca()
             Circle().strokeBorder(Theme.islandRust, lineWidth: 1.6).frame(width: 6.5, height: 6.5)
             title("\(max(state.unreadChatCount, 1)) 条未读")
         case .justDone:
+            IslandOrca()
             Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Theme.islandGreen)
             title(state.justDone ?? "")
         case .hidden:
@@ -200,6 +227,39 @@ struct IslandWings: View {
     }
     private func sub(_ s: String) -> some View {
         Text(s).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Theme.islandInk2).truncationMode(.tail)
+    }
+}
+
+/// 收起态「正在干活」左翼的静止虎鲸群（只按 Core 算好的结果画）。
+struct IslandBusyFlockView: View {
+    let flock: IslandBusyFlock
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(flock.items.enumerated()), id: \.offset) { index, item in
+                if index > 0 {
+                    Spacer().frame(width: item.attached ? IslandBusyFlock.workerGap : IslandBusyFlock.groupGap)
+                }
+                let isWorker = item.kind == .worker
+                IslandOrca(size: isWorker ? IslandBusyFlock.workerSize : IslandBusyFlock.botSize)
+                    .offset(y: isWorker ? 1.5 : 0)
+            }
+            if flock.overflow > 0 {
+                if !flock.items.isEmpty {
+                    Spacer().frame(width: IslandBusyFlock.overflowGap)
+                }
+                Text("+\(flock.overflow)")
+                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(Theme.islandInk2)
+                    .fixedSize()
+            }
+            if !flock.items.isEmpty || flock.overflow > 0 {
+                Spacer().frame(width: IslandBusyFlock.dotGap)
+                Circle().fill(Theme.islandGreen)
+                    .frame(width: IslandBusyFlock.dotSize, height: IslandBusyFlock.dotSize)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
