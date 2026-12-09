@@ -72,7 +72,7 @@ struct PanelView: View {
                     .font(.system(size: 13)).foregroundStyle(Theme.ink2)
             }
             Spacer()
-            SettingsMenu(store: store, login: login, hotKeys: store.hotKeys, smartFilter: store.smartFilter)
+            SettingsMenu(store: store, login: login, hotKeys: store.hotKeys, smartFilter: store.smartFilter, alertSounds: store.alertSounds)
         }
         .padding(.horizontal, Theme.gutter).padding(.top, 18).padding(.bottom, 16)
     }
