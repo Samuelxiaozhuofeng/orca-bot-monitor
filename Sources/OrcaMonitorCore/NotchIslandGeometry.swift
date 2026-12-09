@@ -128,6 +128,7 @@ public enum IslandGeometry {
 
     public static let prototypeNotchWidth: CGFloat = 152
     public static let expandedWidth: CGFloat = 420
+    public static let dropZoneWidth: CGFloat = 376
     public static let bannerHeight: CGFloat = 28
     public static let capsuleHeight: CGFloat = 26
     public static let capsuleTopGap: CGFloat = 3

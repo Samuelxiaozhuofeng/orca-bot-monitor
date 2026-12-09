@@ -8,6 +8,7 @@ struct SettingsMenu: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var login: LoginItemModel
     @ObservedObject var hotKeys: HotKeySettings
+    @ObservedObject var captureHotKey: CaptureHotKeyController
     @ObservedObject var smartFilter: SmartFilterSettings
     @ObservedObject var alertSounds: AlertSoundController
 
@@ -64,6 +65,10 @@ struct SettingsMenu: View {
             Button("更改快捷键…") { store.recorder.show() }
             Button("恢复默认（⌥ 空格）") { hotKeys.restoreDefault() }
                 .disabled(hotKeys.combo == .standard && hotKeys.problem == nil)
+            if store.showNotchIsland {
+                Text("截屏丢给虎鲸：\(captureHotKey.combo.display)")
+                if let cp = captureHotKey.problem { Text("⚠︎ " + cp) }
+            }
             if !store.timingText.isEmpty {
                 Divider()
                 Text(store.timingText)

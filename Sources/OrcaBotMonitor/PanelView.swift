@@ -14,11 +14,13 @@ struct PanelView: View {
     /// 展开了「拍板」的卡片。
     @State private var expanded: Set<String>
     @ObservedObject private var hotKeys: HotKeySettings
+    @ObservedObject private var captureHotKey: CaptureHotKeyController
 
     init(store: MonitorStore, initialExpanded: Set<String> = DebugFlags.expandCards ? ["*"] : []) {
         self.store = store
         _expanded = State(initialValue: initialExpanded)
         _hotKeys = ObservedObject(wrappedValue: store.hotKeys)
+        _captureHotKey = ObservedObject(wrappedValue: store.captureHotKey)
     }
 
     var body: some View {
@@ -72,7 +74,7 @@ struct PanelView: View {
                     .font(.system(size: 13)).foregroundStyle(Theme.ink2)
             }
             Spacer()
-            SettingsMenu(store: store, login: login, hotKeys: store.hotKeys, smartFilter: store.smartFilter, alertSounds: store.alertSounds)
+            SettingsMenu(store: store, login: login, hotKeys: store.hotKeys, captureHotKey: store.captureHotKey, smartFilter: store.smartFilter, alertSounds: store.alertSounds)
         }
         .padding(.horizontal, Theme.gutter).padding(.top, 18).padding(.bottom, 16)
     }
@@ -82,7 +84,8 @@ struct PanelView: View {
     @ViewBuilder private var notices: some View {
         let hostNotices = PanelNotice.forHosts(store.panel.unreachableNotes)
             .filter { store.isPanelVisible || $0.kind != .loading }
-        let hasAny = !hostNotices.isEmpty || !store.scanVPS || store.notificationsBlockedBySystem || login.note != nil || hotKeys.problem != nil
+        let hasAny = !hostNotices.isEmpty || !store.scanVPS || store.notificationsBlockedBySystem
+            || login.note != nil || hotKeys.problem != nil || captureHotKey.problem != nil
         if hasAny {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(hostNotices) { NoticeRow(notice: $0) }
@@ -94,6 +97,9 @@ struct PanelView: View {
                 if let note = login.note { NoticeRow(notice: PanelNotice(kind: .warning, text: note)) }
                 if let p = hotKeys.problem {
                     NoticeRow(notice: PanelNotice(kind: .warning, text: p), actionTitle: "换一个") { store.recorder.show() }
+                }
+                if let cp = captureHotKey.problem {
+                    NoticeRow(notice: PanelNotice(kind: .warning, text: cp))
                 }
             }
             .padding(.bottom, 12)

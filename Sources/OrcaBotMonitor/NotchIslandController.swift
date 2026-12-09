@@ -14,6 +14,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     let dispatcher: SharedDispatcher
     /// 派活卡（与快速派活小窗共用同一个 model）、岛上派活的倒数进度与空闲热区。
     let dispatchState: IslandDispatchState
+    let drop = IslandDropRuntime()
     var actions = IslandActions()
     /// 自由文本回复的发送执行器（默认走 ReplyCenter.dispatch；单测可替换）。
     var replyDispatch: ((DispatchRequest) async -> Result<DispatchReceipt, DispatchFailure>)?
@@ -68,6 +69,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
             preferNewChat: true, dispatcher: shared))
         self.replyUndoDelay = replies.undoDelay
         super.init()
+        setUpDropHooks()
     }
 
     // MARK: - 生命周期
@@ -94,13 +96,14 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         for (c, t) in observers { c.removeObserver(t) }
         observers = []
         cancelHoverTasks()
+        teardownDrop()
         loadTask?.cancel(); loadTask = nil
         for (_, t) in replyTasks { t.cancel() }
         replyTasks = [:]
         removeKeyMonitor()
         stopExpandedHelpers()
         dispatchState.cancelAll()
-        if let p = panel { p.delegate = nil; p.allowsKey = false; p.orderOut(nil); p.close() }
+        if let p = panel { p.delegate = nil; p.quickLook = nil; p.allowsKey = false; p.orderOut(nil); p.close() }
         panel = nil; host = nil
         isShown = false
         syncWatchingBusy()
@@ -116,11 +119,14 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     func setPaused(_ p: Bool) {
         guard paused != p else { return }
         paused = p
+        if p && isDropActive { cancelDropZone() }
+        syncDropRegistration()
         render(duration: 0)
     }
 
     /// 有刘海的内建屏优先；没有就用带菜单栏的主屏顶部正中。
     func refreshScreen() {
+        defer { syncDropRegistration() }
         if let o = screenOverride { ui.screen = o; return }
         let screens = NSScreen.screens
         if let s = screens.first(where: { $0.safeAreaInsets.top > 0 && $0.auxiliaryTopLeftArea != nil }) {
@@ -154,7 +160,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     func render(duration: TimeInterval) {
         defer { updateHotZone(); syncWatchingBusy() }
         resolvePage()
-        if (ui.mode == .hidden && !ui.home) || paused {
+        if (ui.mode == .hidden && !ui.home && !isDropActive) || paused {
             if ui.expanded { setExpanded(false) }
             hide()
             return
@@ -177,9 +183,12 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     }
 
     var isHeldOpen: Bool {
+        if isHeldByDropOrMedia { return true }
         if let pid = ui.decisionResolved.page?.id, isHolding(pid) { return true }
         return isHoldingAnyReply || isHoldingDispatch
     }
+
+    func cancelHoverTasksForDrop() { cancelHoverTasks() }
 
     // MARK: - 悬停
 
@@ -331,6 +340,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
 
     func targetSize() -> CGSize {
         let layout = IslandGeometry.collapsedLayout(ui.mode, busy: model.state.busy, screen: ui.screen)
+        if let s = dropTargetSize(measuredHeight: measuredHeight) { return s }
         guard ui.expanded else { return layout.size }
         let w = IslandGeometry.expandedWidth(ui.mode, busy: model.state.busy, screen: ui.screen)
         let h = measuredHeight > 0 ? measuredHeight : layout.size.height + 60
@@ -340,7 +350,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     func targetFrame() -> CGRect {
         let layout = IslandGeometry.collapsedLayout(ui.mode, busy: model.state.busy, screen: ui.screen)
         let size = targetSize()
-        return IslandGeometry.frame(size: size, leftWing: ui.expanded ? nil : layout.leftWing, screen: ui.screen)
+        return IslandGeometry.frame(size: size, leftWing: (ui.expanded || isDropActive) ? nil : layout.leftWing, screen: ui.screen)
     }
 
     var frame: NSRect { panel?.frame ?? .zero }
@@ -348,7 +358,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     func contentHeightChanged(_ h: CGFloat) {
         guard abs(measuredHeight - h) >= 0.5 else { return }
         measuredHeight = h
-        if ui.expanded { schedulePlace() }
+        if ui.expanded || isDropActive { schedulePlace() }
     }
 
     private func show() {
@@ -439,16 +449,13 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         p.isMovable = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         p.delegate = self
+        p.quickLook = quickLook
         let root = NotchIslandRoot(model: model, ui: ui, replies: replies, act: IslandViewActions(self), dispatch: dispatchState)
         let host = FirstMouseHostingView(rootView: root)
         // 照抄悬停浮卡：关掉自动调窗 + 普通 NSView 容器，窗口尺寸只由 place() 手动设。
         host.sizingOptions = []
         host.onHoverChanged = { [weak self] inside in inside ? self?.pointerEntered() : self?.pointerExited() }
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 32))
-        host.frame = container.bounds
-        host.autoresizingMask = [.width, .height]
-        container.addSubview(host)
-        p.contentView = container
+        p.contentView = makeDropContainer(hosting: host)
         self.host = host
         return p
     }

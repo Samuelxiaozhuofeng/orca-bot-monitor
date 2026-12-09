@@ -11,10 +11,29 @@ extension NotchIslandController {
     /// 派活卡此刻在岛上看得见（主页卡或「派活」页签）。
     var isDispatchVisible: Bool { isShown && ui.expanded && (ui.home || ui.activeTab == .dispatch) }
 
-    /// 后台有新数据：派活卡开着时原地同步机器人状态（不删已有机器人、不改选中项，见 `refreshBots`）。
+    /// 后台有新数据：派活卡开着时原地同步机器人状态（不删已有机器人、不改选中项，见 `refreshBots`）；
+    /// 若当前选中的机器人已从最新列表消失，且手上有草稿或附件，记下缺失提示、保留草稿与附件、绝不发给别人。
     func refreshDispatchBots(_ bots: [BotStatus]) {
         guard isDispatchVisible else { return }
+        let prevBot = quickModel.current
         quickModel.refreshBots(bots)
+        updateMissingBotNotice(latest: bots, prevBot: prevBot)
+    }
+
+    private func updateMissingBotNotice(latest: [BotStatus], prevBot: BotStatus?) {
+        guard let cur = quickModel.current ?? prevBot else {
+            dispatchState.missingBotName = nil
+            return
+        }
+        let hasUnsent = !dispatchState.attachments.isEmpty
+            || !quickModel.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if !latest.isEmpty, !latest.contains(where: { $0.id == cur.id }) {
+            dispatchState.missingBotName = hasUnsent ? cur.name : nil
+        } else if latest.isEmpty && prevBot != nil && hasUnsent {
+            dispatchState.missingBotName = cur.name
+        } else {
+            dispatchState.missingBotName = nil
+        }
     }
 
     // MARK: - 呼出
@@ -44,9 +63,20 @@ extension NotchIslandController {
         schedulePlace()
     }
 
-    /// 进入派活页（页签、快捷键、面板入口）的唯一装载入口：立即装当前机器人列表（草稿原样保留）。
+    /// 进入派活页（页签、快捷键、面板入口）的唯一装载入口：立即装当前机器人列表（草稿与附件原样保留）。
     func loadDispatch(preselect: QuickDispatchPreselect? = nil) {
-        quickModel.load(actions.bots(), preselect: preselect)
+        let latest = actions.bots()
+        let hasAttachments = !dispatchState.attachments.isEmpty
+        let hasUnsent = hasAttachments || !quickModel.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if preselect == nil, hasUnsent, let prev = quickModel.current,
+           !latest.contains(where: { $0.id == prev.id }) {
+            // 原先选中的机器人不在最新列表里了：保留原选中项和草稿/附件并明说，绝不悄悄切给别的机器人。
+            quickModel.load(latest + [prev], preselect: nil, preserveSelection: true)
+            dispatchState.missingBotName = prev.name
+            return
+        }
+        quickModel.load(latest, preselect: preselect, preserveSelection: hasAttachments)
+        dispatchState.missingBotName = nil
     }
 
     /// 空闲热区停够 180ms：呼出主页卡，不抢键盘（点输入框才拿）。鼠标此刻就在刘海上，按悬停处理。
@@ -130,11 +160,14 @@ extension NotchIslandController {
     func updateHotZone() {
         let notch: Bool
         if case .notch = ui.screen { notch = true } else { notch = false }
-        let wanted = panel != nil && notch && !paused && ui.mode == .hidden && !ui.expanded && !isShown
-        if dispatchState.hotZone.onSummon == nil {
-            dispatchState.hotZone.onSummon = { [weak self] in self?.summonFromHotZone() }
+        let wanted = panel != nil && notch && !paused && ui.mode == .hidden && !ui.expanded && !isShown && !isDropActive
+        let hz = dispatchState.hotZone
+        if hz.onSummon == nil {
+            hz.onSummon = { [weak self] in self?.summonFromHotZone() }
         }
-        dispatchState.hotZone.screenOverride = screenOverride
+        wireHotZoneDrop(hz)
+        hz.screenOverride = screenOverride
+        hz.setDropEnabled(isDropAllowed)
         dispatchState.setHotZone(wanted: wanted, realWindow: !quiet)
     }
 
@@ -144,7 +177,9 @@ extension NotchIslandController {
         let s = dispatchState
         if s.send?.phase.isInFlight == true || s.lingering { return true }
         if ui.focusedDraftKey == IslandDispatchState.draftKey { return true }
-        if isDispatchVisible, !quickModel.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if isDispatchVisible, (!quickModel.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !s.attachments.isEmpty) {
+            return true
+        }
         return false
     }
 
@@ -160,15 +195,28 @@ extension NotchIslandController {
     }
 
     /// 回车 / ⌘↵ / 点「发送」：按下那一刻定死发送对象，先倒数 3 秒可撤销，到点才经共享发送器发出。
-    /// 倒数中、发送中再按一律不理（不会多发）。
+    /// 倒数中、发送中再按一律不理（不会多发）。VPS 机器人带附件或选中机器人已消失时直接拦住不发。
     @discardableResult
     func submitDispatch(forceNew: Bool) -> Bool {
         let m = quickModel
         // 岛上倒数 / 发送中，或共享模型正在发（小窗刚发出还没回执）：一律不接，防同一段话再发一次。
         if dispatchState.send?.phase.isInFlight == true || m.isSending { return false }
         guard let bot = m.current else { return false }
-        let text = m.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return false }
+        if let missing = dispatchState.missingBotName {
+            dispatchState.send = IslandDispatchSend(request: nil, phase: .failed(
+                bot: missing, why: "「\(missing)」已不在列表里，草稿和附件已保留；请改选别的机器人再发",
+                canRetry: false, uncertain: false))
+            schedulePlace()
+            return false
+        }
+        let attachments = dispatchState.attachments
+        if !attachments.isEmpty && bot.host.isRemote {
+            // VPS 机器人读不到本机附件：直接禁止发送（卡上已有琥珀提示条和一键换本机按钮）。
+            return false
+        }
+        let rawText = m.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let composedText = DropMessageFormatter.composeMessage(text: rawText, attachments: attachments)
+        guard !composedText.isEmpty else { return false }
         if forceNew {
             guard let i = m.destinations.firstIndex(of: .newChat) else {
                 dispatchState.send = IslandDispatchSend(request: nil, phase: .failed(
@@ -181,7 +229,8 @@ extension NotchIslandController {
         m.menu = nil
         let dest = m.destination
         let req = IslandDispatchRequest(bot: bot, destination: dest, helper: dest == .newChat ? m.helper : .itself,
-                                        text: text, homeChatId: dest == .home ? m.chats?.homeId : nil)
+                                        text: composedText, rawText: rawText, attachments: attachments,
+                                        homeChatId: dest == .home ? m.chats?.homeId : nil)
         if ui.focusedDraftKey == IslandDispatchState.draftKey {
             if ui.keyboardSummoned { exitInputKeepingKeyboard() } else { relinquishKeyboard() }
         }
@@ -236,9 +285,12 @@ extension NotchIslandController {
         case .sent(let receipt):
             let m = quickModel
             m.rememberDispatched(req.bot)
-            if m.text.trimmingCharacters(in: .whitespacesAndNewlines) == req.text {
+            if m.text.trimmingCharacters(in: .whitespacesAndNewlines) == req.rawText
+                && dispatchState.attachments == req.attachments {
                 m.text = ""
                 m.inputWrapped = false
+                dispatchState.attachments = []
+                dispatchState.dropError = nil
                 // 和小窗发完一样回到默认（这个机器人、默认目的地、它自己）；主人已经换了机器人就不动。
                 if m.current?.id == req.bot.id { m.pickBot(m.selected, force: true) }
             }

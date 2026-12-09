@@ -101,7 +101,7 @@ final class QuickDispatchModel: ObservableObject {
 
     /// 排序：上次派过活的在最前，其余本机按最近活动、远程在后。传了 `preselect` 时直接选中该机器人与对话；
     /// 无预选但还有未发出草稿时，按机器人编号保持关掉前选中的机器人、对话与模型不变。
-    func load(_ all: [BotStatus], preselect: QuickDispatchPreselect? = nil) {
+    func load(_ all: [BotStatus], preselect: QuickDispatchPreselect? = nil, preserveSelection: Bool = false) {
         focusRequest += 1
         // 上一条还在发：保持「正在发」的样子，不重置、不能再发，免得同一件事发两条、回执串到新输入上。
         if isSending { return }
@@ -109,7 +109,7 @@ final class QuickDispatchModel: ObservableObject {
         let prevBot = current
         let prevDest = destination
         let prevHelper = helper
-        let hasDraft = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasDraft = preserveSelection || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         var list = sortedBots(all)
         var targetIndex = 0

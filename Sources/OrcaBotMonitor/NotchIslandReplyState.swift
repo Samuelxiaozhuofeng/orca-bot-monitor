@@ -1,15 +1,25 @@
 import Foundation
 import SwiftUI
 import AppKit
+import Quartz
 import OrcaMonitorCore
 
 /// 岛窗口：不抢焦点的浮窗；只有主人点进输入框时才临时允许成为键盘窗口。
 /// 不加 fullScreenAuxiliary（不盖在全屏应用上）；不让系统把它挤出菜单栏那一条。
 final class NotchIslandPanel: NSPanel {
     var allowsKey = false
+    weak var quickLook: IslandQuickLook?
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { quickLook != nil }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated { quickLook?.beginControl(panel) }
+    }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated { quickLook?.endControl(panel) }
+    }
 }
 
 /// 岛上按钮要走的现有路径（跳转、本机标已读、打开快速派活回复、再提醒、刚忙完控制与主对话查询）。
@@ -59,6 +69,8 @@ final class IslandUIState: ObservableObject {
     @Published var keyboardSummoned = false
     /// 每次需要让输入框拿焦点时加一。
     @Published var focusToken = 0
+    /// 拖拽悬停在刘海上方时的单一大接收区预览；非 nil 时窗口展开为接收区并扣住不自动收起。
+    @Published var dropPreview: IslandDropPreview?
 
     var resolved: IslandPager.Resolved {
         if expanded { return activeTab == .unread ? unreadResolved : decisionResolved }
