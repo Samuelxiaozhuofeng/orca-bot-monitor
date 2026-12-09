@@ -8,7 +8,10 @@ extension NotchIslandController {
 
     func selectTab(_ tab: NotchIsland.Tab) {
         guard ui.activeTab != tab else { return }
-        if ui.hasKeyboard || ui.focusedDraftKey != nil || ui.inputOpen {
+        if ui.keyboardSummoned {
+            // 主动要来的键盘（快捷键 / 面板「回复」）：换页签只退出输入框，岛仍拿着键盘（数字键拍板、←→ 换页签）。
+            if ui.focusedDraftKey != nil || ui.inputOpen { exitInputKeepingKeyboard() }
+        } else if ui.hasKeyboard || ui.focusedDraftKey != nil || ui.inputOpen {
             if ui.inputOpen { ui.inputOpen = false }
             relinquishKeyboard()
         }
@@ -20,6 +23,7 @@ extension NotchIslandController {
             withAnimation(.easeInOut(duration: 0.12)) { ui.activeTab = tab }
         }
         if tab == .unread, let p = ui.unreadResolved.page { loadUnread(p) }
+        if tab == .dispatch { loadDispatch() }
         schedulePlace()
     }
 
@@ -83,6 +87,7 @@ extension NotchIslandController {
     func relinquishKeyboard() {
         ui.focusedDraftKey = nil
         ui.hasKeyboard = false
+        ui.keyboardSummoned = false
         removeKeyMonitor()
         if let p = panel {
             p.allowsKey = false
@@ -101,11 +106,7 @@ extension NotchIslandController {
             guard let self, let p = self.panel, p.allowsKey, e.window === p else { return e }
             // 中文输入法选字期间不拦回车 / Esc / 方向键，让输入法自己完成组字。
             if (p.firstResponder as? NSTextView)?.hasMarkedText() == true { return e }
-            guard let key = Self.islandKey(e) else { return e }
-            switch self.handleKey(key) {
-            case .passThrough: return e
-            case .exitedInput, .collapsedIsland, .submitted, .flipped: return nil
-            }
+            return self.handleKeyEvent(e) ? nil : e
         }
     }
 
@@ -194,7 +195,7 @@ extension NotchIslandController {
             guard let rid = ui.expandedRecentId, let r = model.state.recent.first(where: { $0.id == rid }) else { return nil }
             let t = IslandReplyTarget.forRecent(r, isJustDoneBanner: false)
             return t.draftKey == k ? t : nil
-        case .decision:
+        case .decision, .dispatch:
             return nil
         }
     }

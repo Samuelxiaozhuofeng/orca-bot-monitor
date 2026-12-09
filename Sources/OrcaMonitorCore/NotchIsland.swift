@@ -7,9 +7,10 @@ import CoreGraphics
 public struct NotchIsland: Equatable, Sendable {
     public enum Mode: Equatable, Sendable { case hidden, busy, decision, unread, justDone }
 
-    /// 展开卡顶部轻页签：只显示当前有内容的类别，优先级 拍板 > 未读 > 在忙 > 刚忙完。
+    /// 展开卡顶部轻页签：只显示当前有内容的类别，优先级 拍板 > 未读 > 在忙 > 刚忙完；
+    /// 「派活」固定在最右（不算内容类别，不进 availableTabs / defaultTab）。
     public enum Tab: String, Equatable, Hashable, Sendable, CaseIterable {
-        case decision, unread, busy, recent
+        case decision, unread, busy, recent, dispatch
     }
 
     /// 展开卡里的一页：等你拍板的一个问题（一个事项几个问题就几页，各答各的），或一个机器人的未读回复。
@@ -171,12 +172,12 @@ public struct NotchIsland: Equatable, Sendable {
         return (sid, title)
     }
 
-    /// 从这一轮数据整理岛的内容。answered / hiddenUnread 与面板同一口径（`PanelModel.attentionCards`）。
+    /// 从这一轮数据整理岛的内容（includeRecent 见下方「最近刚忙完」）。answered / hiddenUnread 与面板同一口径（`PanelModel.attentionCards`）。
     /// snoozed 仅对岛生效（面板拍板卡不受影响）。justDone 只在没有拍板 / 未读要显示时才保留。
     public static func build(_ snap: MonitorSnapshot, now: Date = Date(), answered: Set<String> = [],
                              hiddenUnread: Set<String> = [], justDone: String? = nil,
                              justDoneHost: HostRef? = nil, archive: ArchiveBook = ArchiveBook(),
-                             snoozed: Set<String> = []) -> NotchIsland {
+                             snoozed: Set<String> = [], includeRecent: Bool = false) -> NotchIsland {
         let cards = PanelModel.attentionCards(snap, answered: answered, hiddenUnread: hiddenUnread)
         let earliest: (PanelModel.Attention, PanelModel.Attention) -> Bool = { a, b in
             let x = a.updatedAt ?? .distantFuture, y = b.updatedAt ?? .distantFuture
@@ -236,7 +237,8 @@ public struct NotchIsland: Equatable, Sendable {
 
         var recent: [Recent] = []
         var justDoneDetail: Recent?
-        if isVisible {
+        // includeRecent：空闲主页卡呼出期间也要「最近刚忙完」（平时空闲隐藏不算，免得无用重算 / 发布）。
+        if isVisible || includeRecent {
             let recentBots = snap.allBots
                 .filter { !$0.isBusy && !archive.hides($0) }
                 .filter { ($0.lastActivity.map { now.timeIntervalSince($0) } ?? .infinity) <= PanelModel.recentWindow }

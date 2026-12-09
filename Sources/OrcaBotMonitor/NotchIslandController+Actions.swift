@@ -49,6 +49,7 @@ extension NotchIslandController {
             case .unread: unrR.page != nil
             case .busy: !model.state.busy.isEmpty
             case .recent: !model.state.recent.isEmpty || model.state.justDone != nil
+            case .dispatch: true
             }
             if !tabHasContent, !isHeldOpen, let fallback = model.state.defaultTab {
                 ui.activeTab = fallback

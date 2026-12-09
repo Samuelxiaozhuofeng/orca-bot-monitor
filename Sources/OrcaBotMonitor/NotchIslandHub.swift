@@ -31,6 +31,8 @@ final class NotchIslandHub {
     private(set) var justDone: String?
     private(set) var justDoneHost: HostRef?
     var justDoneDuration: TimeInterval = 4
+    /// 空闲主页卡开着（这期间岛状态顺带算「最近刚忙完」，关上就不算）。
+    var homeOpen = false
     private var justDoneTask: Task<Void, Never>?
     /// 岛上暂隐的拍板问题标识 → 到点时间（只存在内存，到点用一次性等待触发一次重算，不起轮询）。
     private var snoozedUntil: [String: Date] = [:]
@@ -74,6 +76,7 @@ final class NotchIslandHub {
             snoozeWakeTask?.cancel(); snoozeWakeTask = nil
             controller?.teardown()
             controller = nil
+            homeOpen = false
             model.update(NotchIsland())
         }
     }

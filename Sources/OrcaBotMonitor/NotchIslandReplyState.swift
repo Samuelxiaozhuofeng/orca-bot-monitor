@@ -23,6 +23,10 @@ struct IslandActions {
     var botLookup: (HostRef, String) -> BotStatus? = { _, _ in nil }
     var homeChatLookup: (BotStatus) async throws -> String = { _ in throw SendError.noHomeChat }
     var lateNotice: (String, String) -> Void = { _, _ in }
+    /// 派活卡用的机器人列表（与快速派活同一份 `allBots`）。
+    var bots: () -> [BotStatus] = { [] }
+    /// 空闲主页卡开合（开着时岛状态顺带算「最近刚忙完」）。
+    var homeOpenChanged: (Bool) -> Void = { _ in }
 }
 
 /// 岛上「看得见的交互状态」：展开没有、当前页签、拍板/未读当前页、输入框、草稿、发送进度、未读全文。
@@ -47,6 +51,10 @@ final class IslandUIState: ObservableObject {
     @Published var screen: IslandGeometry.Screen = .external(.zero)
     @Published var contentWidth: CGFloat = 0
     @Published var reduceMotion = false
+    /// 空闲时呼出的主页卡（上派活、下最近刚忙完）；只在岛本身没内容时出现。
+    @Published var home = false
+    /// 键盘是主人主动要来的（快捷键 / 面板「回复」）：Esc 退出输入框后岛仍拿着键盘，可用数字键拍板、←→ 换页签，再按 Esc 才收起。
+    @Published var keyboardSummoned = false
     /// 每次需要让输入框拿焦点时加一。
     @Published var focusToken = 0
 

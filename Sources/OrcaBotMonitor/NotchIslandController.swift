@@ -12,6 +12,8 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     let replies: ReplyCenter
     let reader: FullMessageReader
     let dispatcher: SharedDispatcher
+    /// 派活卡（与快速派活小窗共用同一个 model）、岛上派活的倒数进度与空闲热区。
+    let dispatchState: IslandDispatchState
     var actions = IslandActions()
     /// 自由文本回复的发送执行器（默认走 ReplyCenter.dispatch；单测可替换）。
     var replyDispatch: ((DispatchRequest) async -> Result<DispatchReceipt, DispatchFailure>)?
@@ -52,9 +54,14 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     private var wheelAccum: CGFloat = 0
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
-    init(model: NotchIslandModel, replies: ReplyCenter, reader: FullMessageReader, dispatcher: SharedDispatcher? = nil) {
+    init(model: NotchIslandModel, replies: ReplyCenter, reader: FullMessageReader, dispatcher: SharedDispatcher? = nil,
+         quickModel: QuickDispatchModel? = nil) {
         self.model = model; self.replies = replies; self.reader = reader
-        self.dispatcher = dispatcher ?? SharedDispatcher()
+        let shared = dispatcher ?? quickModel?.dispatcher ?? SharedDispatcher()
+        self.dispatcher = shared
+        self.dispatchState = IslandDispatchState(model: quickModel ?? QuickDispatchModel(
+            defaults: UserDefaults(suiteName: "local.orca-bot-monitor.island-standalone") ?? .standard,
+            preferNewChat: true, dispatcher: shared))
         self.replyUndoDelay = replies.undoDelay
         super.init()
     }
@@ -87,6 +94,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         replyTasks = [:]
         removeKeyMonitor()
         stopExpandedHelpers()
+        dispatchState.cancelAll()
         if let p = panel { p.delegate = nil; p.allowsKey = false; p.orderOut(nil); p.close() }
         panel = nil; host = nil
         isShown = false
@@ -99,7 +107,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         observers.append((c, t))
     }
 
-    private func setPaused(_ p: Bool) {
+    func setPaused(_ p: Bool) {
         guard paused != p else { return }
         paused = p
         render(duration: 0)
@@ -123,11 +131,12 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     func stateChanged(from old: NotchIsland) {
         let wasMode = ui.mode
         resolvePage()
+        dispatchStateChanged()
         let duration: TimeInterval
         if old.mode == .hidden { duration = 0.22 }
         else if ui.mode == .decision && wasMode != .decision { duration = 0.26 }
         else { duration = 0.22 }
-        if !Self.expandable(ui.mode) && ui.expanded { setExpanded(false) }
+        if !Self.expandable(ui.mode) && ui.expanded && !ui.home { setExpanded(false) }
         render(duration: duration)
         // 「已发给…」停留结束后的这次刷新，也要让移开了鼠标的展开卡收起来。
         scheduleCollapseIfFree()
@@ -137,8 +146,9 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
 
     /// 按当前状态摆好窗口（显示 / 隐藏 / 改尺寸）。
     func render(duration: TimeInterval) {
+        defer { updateHotZone() }
         resolvePage()
-        if ui.mode == .hidden || paused {
+        if (ui.mode == .hidden && !ui.home) || paused {
             if ui.expanded { setExpanded(false) }
             hide()
             return
@@ -162,7 +172,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
 
     var isHeldOpen: Bool {
         if let pid = ui.decisionResolved.page?.id, isHolding(pid) { return true }
-        return isHoldingAnyReply
+        return isHoldingAnyReply || isHoldingDispatch
     }
 
     // MARK: - 悬停
@@ -223,7 +233,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
 
     func setExpanded(_ on: Bool) {
         guard ui.expanded != on else { return }
-        if on && !Self.expandable(ui.mode) { return }
+        if on && !Self.expandable(ui.mode) && !ui.home { return }
         let wasJustDone = ui.mode == .justDone
         ui.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         ui.expanded = on
@@ -240,6 +250,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
             stopExpandedHelpers()
             loadTask?.cancel(); loadTask = nil
             if wasJustDone && !isHeldOpen { actions.clearJustDone() }
+            dispatchDidCollapse()
         }
         measuredHeight = 0
         resolvePage()
@@ -250,7 +261,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         if isShown { host?.layoutSubtreeIfNeeded() }
         pendingDuration = on ? 0.22 : 0.18
         place(duration: pendingDuration!)
-        if on { schedulePlace() }
+        if on { schedulePlace() } else if ui.mode == .hidden { render(duration: 0.18) }
     }
 
     /// 只在展开期间：跟着回答进度更新（倒数完 → 发送 → 已发给 → 下一件）、滚轮翻页。
@@ -421,7 +432,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         p.isMovable = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         p.delegate = self
-        let root = NotchIslandRoot(model: model, ui: ui, replies: replies, act: IslandViewActions(self))
+        let root = NotchIslandRoot(model: model, ui: ui, replies: replies, act: IslandViewActions(self), dispatch: dispatchState)
         let host = FirstMouseHostingView(rootView: root)
         // 照抄悬停浮卡：关掉自动调窗 + 普通 NSView 容器，窗口尺寸只由 place() 手动设。
         host.sizingOptions = []
@@ -440,6 +451,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         removeKeyMonitor()
         p.allowsKey = false
         ui.hasKeyboard = false
+        ui.keyboardSummoned = false
         if ui.focusedDraftKey != nil { ui.focusedDraftKey = nil }
         scheduleCollapseIfFree()
     }
