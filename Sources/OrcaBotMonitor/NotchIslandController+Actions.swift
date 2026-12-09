@@ -4,6 +4,43 @@ import OrcaMonitorCore
 
 /// 岛上的翻页与回答：拍板走面板同一个回答标识（`ReplyCenter.answer`，倒数 3 秒可撤销），未读复用浮卡的按需读全文。
 extension NotchIslandController {
+    /// 岛窗口此刻在屏幕上是否可见（被全屏应用遮住或不在当前空间时为 false；离屏 / 透明自检走 isShown，单测可注入覆盖）。
+    var isPanelVisibleOnScreen: Bool {
+        if let override = visibilityOverride { return override }
+        guard let p = panel else { return false }
+        if quiet { return isShown }
+        return isShown && p.isVisible && p.isOnActiveSpace && p.occlusionState.contains(.visible)
+    }
+
+    /// 岛此刻是不是正展开并停在「在忙」页、在屏幕上可见且有在忙项（且未锁屏 / 睡眠、窗口活着）。
+    var isWatchingBusy: Bool {
+        panel != nil && !paused && isPanelVisibleOnScreen && ui.expanded && !ui.home
+            && ui.activeTab == .busy && !model.state.busy.isEmpty
+    }
+
+    /// 窗口被全屏应用遮住或重新露出时同步观看状态（不动草稿、展开态与发送对象）。
+    @objc func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let p = panel, notification.object as? NSWindow === p else { return }
+        syncWatchingBusy()
+    }
+
+    /// 单测注入窗口可见性（如模拟切到全屏应用遮住岛，再切回桌面）。
+    func setVisibilityOverride(_ visible: Bool?) {
+        visibilityOverride = visible
+        syncWatchingBusy()
+    }
+
+    /// 同步「正在看在忙页」状态到外部（仅在真变时通知，防重入，且不触发非悬停自动收起）。
+    func syncWatchingBusy() {
+        let next = isWatchingBusy
+        guard next != reportedWatchingBusy else { return }
+        reportedWatchingBusy = next
+        let prev = suppressCollapseOnStateChange
+        suppressCollapseOnStateChange = true
+        actions.watchingBusyChanged(next)
+        suppressCollapseOnStateChange = prev
+    }
+
     /// 分别解析拍板与未读当前页：认页的标识，倒数 / 发送中 / 有草稿时扣住原来那一件不换人。
     func resolvePage() {
         var decSel = ui.decisionResolved.page?.id

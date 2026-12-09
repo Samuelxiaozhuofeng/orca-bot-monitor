@@ -33,6 +33,8 @@ final class NotchIslandHub {
     var justDoneDuration: TimeInterval = 4
     /// 空闲主页卡开着（这期间岛状态顺带算「最近刚忙完」，关上就不算）。
     var homeOpen = false
+    /// 岛正展开并停在「在忙」页（这期间岛状态才带实时动作文字，且对话库信号最小间隔缩到约 3 秒；离开立刻恢复）。
+    var watchingBusy = false
     private var justDoneTask: Task<Void, Never>?
     /// 岛上暂隐的拍板问题标识 → 到点时间（只存在内存，到点用一次性等待触发一次重算，不起轮询）。
     private var snoozedUntil: [String: Date] = [:]
@@ -77,6 +79,7 @@ final class NotchIslandHub {
             controller?.teardown()
             controller = nil
             homeOpen = false
+            watchingBusy = false
             model.update(NotchIsland())
         }
     }

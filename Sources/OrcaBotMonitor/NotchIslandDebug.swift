@@ -251,10 +251,17 @@ enum IslandFixtures {
         var calendar = BotStatus(name: "日程管家", host: .local, isWorking: true, workingTitles: ["整理本周待办与会议纪要"],
                                  workingSince: ago(8.4), workingJump: .botChat(bot: "日程管家", chatId: "demo-home", host: .local))
         calendar.workingChatIds = ["demo-home"]
+        calendar.workingActivities["demo-home"] = LiveActivity(
+            toolName: "Edit",
+            toolInput: "/Users/demo/workspace/Sources/WeeklyDigest.swift",
+            lastSaid: "已整理完上午的 4 场会议纪要，正在把待办项写进周报。",
+            runningChildren: 1
+        )
         let coder = BotStatus(name: "代码助手", host: .local, lastActivity: ago(1),
                               workers: [WorkerStatus(sessionId: "iw1", botName: "代码助手", host: .local, role: "施工工人",
                                                      title: "补充边界场景测试并复查打包脚本", isWorking: true,
-                                                     stateSince: ago(3.2), lastSaid: nil, jump: .appOnly)])
+                                                     stateSince: ago(3.2), lastSaid: nil, jump: .appOnly,
+                                                     liveActivity: LiveActivity(toolName: "Bash", toolInput: "swift test"))])
         var unread = BotStatus(name: "代码助手", host: .local, lastActivity: ago(0.5),
                                lastSaid: "新版本已通过全部检查，打包脚本和省电守卫测试全部绿灯。",
                                hasUnread: true,

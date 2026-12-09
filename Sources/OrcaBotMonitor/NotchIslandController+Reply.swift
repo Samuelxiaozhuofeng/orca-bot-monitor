@@ -24,6 +24,7 @@ extension NotchIslandController {
         }
         if tab == .unread, let p = ui.unreadResolved.page { loadUnread(p) }
         if tab == .dispatch { loadDispatch() }
+        syncWatchingBusy()
         schedulePlace()
     }
 

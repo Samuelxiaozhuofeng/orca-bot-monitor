@@ -27,6 +27,8 @@ struct IslandActions {
     var bots: () -> [BotStatus] = { [] }
     /// 空闲主页卡开合（开着时岛状态顺带算「最近刚忙完」）。
     var homeOpenChanged: (Bool) -> Void = { _ in }
+    /// 是否正展开并停在「在忙」页（开着时才写入实时动作文字并加快对话库信号间隔，离开即恢复）。
+    var watchingBusyChanged: (Bool) -> Void = { _ in }
 }
 
 /// 岛上「看得见的交互状态」：展开没有、当前页签、拍板/未读当前页、输入框、草稿、发送进度、未读全文。
