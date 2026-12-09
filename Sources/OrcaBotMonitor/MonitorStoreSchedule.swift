@@ -68,17 +68,23 @@ extension MonitorStore {
         }
     }
 
+    /// 同步外部条件（电池、窗口开合、暂停、事项文件、扫描 VPS、刘海在忙页观看态）到调度器。
+    func syncPlannerConditions() {
+        planner.conditions.onBattery = power.onBattery
+        planner.conditions.windowsOpen = PowerWatch.menuPanelOpen || quick.isShown
+        planner.conditions.paused = power.paused
+        if let fileWatcher { planner.conditions.itemsFilePresent = fileWatcher.hasItemsFile }
+        planner.conditions.scanRemote = scanVPS
+        planner.conditions.watchingBusy = island.enabled && island.watchingBusy && !power.paused
+    }
+
     /// 把现在该做的发出去，再约好下次醒来的时间。
     func schedule() {
         wakeTask?.cancel()
         wakeTask = nil
         guard !debugFrozen else { return }
         let was = planner.conditions
-        planner.conditions.onBattery = power.onBattery
-        planner.conditions.windowsOpen = PowerWatch.menuPanelOpen || quick.isShown
-        planner.conditions.paused = power.paused
-        planner.conditions.itemsFilePresent = fileWatcher?.hasItemsFile ?? false
-        planner.conditions.scanRemote = scanVPS
+        syncPlannerConditions()
         fileWatcher?.setCadence(desiredWatcherCadence)
         if !was.windowsOpen && planner.conditions.windowsOpen {
             planner.windowOpened(busy: busy)
@@ -86,9 +92,11 @@ extension MonitorStore {
         if was != planner.conditions {
             let c = planner.conditions
             let vpsText = c.scanRemote ? "VPS 每 \(Int(planner.remoteEvery)) 秒" : "不扫 VPS"
-            AppLog.info("读取节奏：\(c.paused ? "暂停" : "本机每 \(Int(planner.localEvery)) 秒，\(vpsText)，保底 \(Int(planner.fallbackEvery)) 秒")"
+            let busyWatch = c.watchingBusy ? "，在忙页对话信号每 \(Int(planner.effectiveSessionsGap)) 秒" : ""
+            AppLog.info("读取节奏：\(c.paused ? "暂停" : "本机每 \(Int(planner.localEvery)) 秒，\(vpsText)，保底 \(Int(planner.fallbackEvery)) 秒\(busyWatch)")"
                         + "（\(c.onBattery ? "用电池" : "插电")，窗口\(c.windowsOpen ? "开着" : "都关着")）")
         }
+        guard autoStart else { return }
         start(planner.take(now: Date(), busy: busy))
         guard let next = planner.nextDue(busy: busy) else { return }
         let wait = max(0.05, next.timeIntervalSinceNow)

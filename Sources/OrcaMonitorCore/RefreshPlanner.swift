@@ -21,6 +21,8 @@ public struct RefreshPlanner: Sendable {
         public var minGap: TimeInterval = 5
         public var itemsGap: TimeInterval = 20
         public var sessionsGap: TimeInterval = 15
+        /// 刘海动态岛展开并停在「在忙」页期间，对话库信号的最小间隔（约 3 秒；离开立刻恢复 `sessionsGap`）。
+        public var watchingBusySessionsGap: TimeInterval = 3
         /// 找得到事项数据文件时的本机保底全量间隔（5 分钟）。
         public var fallback: TimeInterval = 300
         /// 找不到事项数据文件时的保底全量间隔（60 秒，防 Orca 改文件名）。
@@ -53,10 +55,12 @@ public struct RefreshPlanner: Sendable {
         public var remoteActive = false
         /// 齿轮里的「扫描 VPS」开关（关掉后绝不排任何远程查询）。
         public var scanRemote = true
+        /// 刘海动态岛正展开并停在「在忙」页（不算窗口开着，只把对话库信号最小间隔缩到约 3 秒）。
+        public var watchingBusy = false
 
         public init(onBattery: Bool = false, windowsOpen: Bool = false, paused: Bool = false,
                     itemsFilePresent: Bool = true, localActive: Bool = false, remoteActive: Bool = false,
-                    scanRemote: Bool = true) {
+                    scanRemote: Bool = true, watchingBusy: Bool = false) {
             self.onBattery = onBattery
             self.windowsOpen = windowsOpen
             self.paused = paused
@@ -64,6 +68,7 @@ public struct RefreshPlanner: Sendable {
             self.localActive = localActive
             self.remoteActive = remoteActive
             self.scanRemote = scanRemote
+            self.watchingBusy = watchingBusy
         }
     }
 
@@ -193,9 +198,20 @@ public struct RefreshPlanner: Sendable {
         return max(quiet, Self.after(last, gap))
     }
 
+    /// 当前对话库信号的最小间隔：正常 15 秒，正在看刘海「在忙」页期间缩到约 3 秒。
+    public var effectiveSessionsGap: TimeInterval {
+        conditions.watchingBusy ? timing.watchingBusySessionsGap : max(timing.minGap, timing.sessionsGap)
+    }
+
     var itemsSignalDue: Date? { signalDue(.items, gapFrom: lastItems, gap: max(timing.minGap, timing.itemsGap)) }
-    /// 对话库动了：读 ps（更新忙闲与未读）。
-    var sessionsSignalDue: Date? { signalDue(.sessions, gapFrom: lastLocal, gap: max(timing.minGap, timing.sessionsGap)) }
+    /// 对话库动了：读 ps（更新忙闲与未读）。正在看刘海「在忙」页期间把最小间隔缩到约 3 秒，离开立刻恢复。
+    var sessionsSignalDue: Date? {
+        guard let p = pending[.sessions] else { return nil }
+        let gap = effectiveSessionsGap
+        let maxDelay = conditions.watchingBusy ? min(timing.maxDelay, gap) : timing.maxDelay
+        let quiet = min(p.last.addingTimeInterval(timing.debounce), p.first.addingTimeInterval(maxDelay))
+        return max(quiet, Self.after(lastLocal, gap))
+    }
 
     var localDue: Date {
         [Self.after(lastLocal, localEvery), Self.after(lastLocalFull, fallbackEvery),

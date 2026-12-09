@@ -160,12 +160,14 @@ struct NotchIslandFlowTests {
         #expect(UserDefaults.standard.object(forKey: "showNotchIsland") == nil, "设置只写进本应用自己的偏好（测试用隔离的 defaults）")
     }
 
-    @Test("岛显示、展开都不算「窗口开着」：调度的窗口判断与读取节奏不变")
+    @Test("岛显示、展开都不算「窗口开着」：非在忙页调度条件完全不变；切到在忙页只开 watchingBusy，不动 windowsOpen 与定时频率")
     func islandIsNotAnOpenWindow() async {
         _ = NSApplication.shared
         let store = makeStore()
         store.receive(host([busy("甲")], [item("x", minutesAgo: 1)]))
         let conditions = store.planner.conditions
+        let localEvery = store.planner.localEvery
+        let remoteEvery = store.planner.remoteEvery
         store.island.start(offscreen: true)
         store.island.controller?.setExpanded(true)
         // 真窗口也验一次（全透明、不接鼠标、马上收掉）：调度只认菜单栏面板和快速派活小窗。
@@ -176,7 +178,21 @@ struct NotchIslandFlowTests {
         await spin(0.05)
         #expect(!PowerWatch.menuPanelOpen)
         #expect(!store.quick.isShown)
-        #expect(store.planner.conditions == conditions, "展开岛不触发补查、不改窗口开合判断")
+        #expect(store.planner.conditions == conditions, "停在非在忙页签时调度条件一点不变")
+
+        // 切到在忙页：只允许 watchingBusy 变 true，windowsOpen 与定时频率均不变。
+        store.island.controller?.selectTab(.busy)
+        var expectedBusy = conditions
+        expectedBusy.watchingBusy = true
+        #expect(store.planner.conditions == expectedBusy)
+        #expect(!store.planner.conditions.windowsOpen, "在忙页也不算窗口开着")
+        #expect(store.planner.localEvery == localEvery && store.planner.remoteEvery == remoteEvery)
+        #expect(store.planner.effectiveSessionsGap == store.planner.timing.watchingBusySessionsGap)
+
+        // 收起后完全恢复原条件与原间隔。
+        store.island.controller?.setExpanded(false)
+        #expect(store.planner.conditions == conditions)
+        #expect(store.planner.effectiveSessionsGap == store.planner.timing.sessionsGap)
         p.orderOut(nil)
     }
 

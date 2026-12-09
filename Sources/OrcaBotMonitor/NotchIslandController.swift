@@ -52,6 +52,10 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     private var lingerTask: Task<Void, Never>?
     private var wheelMonitor: Any?
     private var wheelAccum: CGFloat = 0
+    var reportedWatchingBusy = false
+    var suppressCollapseOnStateChange = false
+    /// 调试 / 单测可注入的窗口可见性覆盖；nil 时走真实窗口可见性判断。
+    var visibilityOverride: Bool?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(model: NotchIslandModel, replies: ReplyCenter, reader: FullMessageReader, dispatcher: SharedDispatcher? = nil,
@@ -76,6 +80,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         let ws = NSWorkspace.shared.notificationCenter
         observe(ws, NSWorkspace.willSleepNotification) { $0.setPaused(true) }
         observe(ws, NSWorkspace.didWakeNotification) { $0.setPaused(false) }
+        observe(ws, NSWorkspace.activeSpaceDidChangeNotification) { $0.syncWatchingBusy() }
         let dist = DistributedNotificationCenter.default()
         observe(dist, Notification.Name("com.apple.screenIsLocked")) { $0.setPaused(true) }
         observe(dist, Notification.Name("com.apple.screenIsUnlocked")) { $0.setPaused(false) }
@@ -98,6 +103,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         if let p = panel { p.delegate = nil; p.allowsKey = false; p.orderOut(nil); p.close() }
         panel = nil; host = nil
         isShown = false
+        syncWatchingBusy()
     }
 
     private func observe(_ c: NotificationCenter, _ name: Notification.Name, _ f: @escaping (NotchIslandController) -> Void) {
@@ -139,14 +145,14 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         if !Self.expandable(ui.mode) && ui.expanded && !ui.home { setExpanded(false) }
         render(duration: duration)
         // 「已发给…」停留结束后的这次刷新，也要让移开了鼠标的展开卡收起来。
-        scheduleCollapseIfFree()
+        if !suppressCollapseOnStateChange { scheduleCollapseIfFree() }
     }
 
     static func expandable(_ m: NotchIsland.Mode) -> Bool { m != .hidden }
 
     /// 按当前状态摆好窗口（显示 / 隐藏 / 改尺寸）。
     func render(duration: TimeInterval) {
-        defer { updateHotZone() }
+        defer { updateHotZone(); syncWatchingBusy() }
         resolvePage()
         if (ui.mode == .hidden && !ui.home) || paused {
             if ui.expanded { setExpanded(false) }
@@ -254,6 +260,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         }
         measuredHeight = 0
         resolvePage()
+        syncWatchingBusy()
         let nextWidth = targetSize().width
         if ui.contentWidth != nextWidth { ui.contentWidth = nextWidth }
         if on, ui.activeTab == .unread, let p = ui.unreadResolved.page { loadUnread(p) }

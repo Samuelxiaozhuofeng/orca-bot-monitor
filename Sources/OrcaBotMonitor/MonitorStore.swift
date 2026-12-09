@@ -105,7 +105,7 @@ final class MonitorStore: ObservableObject {
     var smartFilterFailed: Set<String> = []
     let silentTurn = SilentTurnState()
     private let defaults: UserDefaults
-    private let autoStart: Bool
+    let autoStart: Bool
 
     let fetcher = MonitorFetcher()
     /// 刷新调度（什么时候读什么）和它的状态。

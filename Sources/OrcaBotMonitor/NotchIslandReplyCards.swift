@@ -113,12 +113,32 @@ struct IslandBusyCard: View {
                         }
                     }
                     Text(b.title).font(.system(size: 11.5)).foregroundStyle(Theme.ink2).lineLimit(2)
+                    if let activity = b.activity, !activity.isEmpty {
+                        Text(activity)
+                            .font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
+                            .lineLimit(1).truncationMode(.tail)
+                            .padding(.top, 1)
+                    }
+                    if let lastSaid = b.lastSaid, !lastSaid.isEmpty {
+                        Text(lastSaid)
+                            .font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
                     ForEach(Array(b.workers.prefix(3).enumerated()), id: \.offset) { _, w in
-                        (Text(w.role).bold().foregroundColor(Theme.ink) + Text(" · " + w.title))
-                            .font(.system(size: 11.5)).foregroundStyle(Theme.ink2).lineLimit(1)
-                            .padding(.leading, 10)
-                            .overlay(alignment: .leading) { Rectangle().fill(Theme.cardStroke).frame(width: 1.5) }
-                            .padding(.top, 4)
+                        HStack(spacing: 0) {
+                            (Text(w.role).bold().foregroundColor(Theme.ink) + Text(" · " + w.title))
+                                .lineLimit(1).truncationMode(.tail)
+                            if let action = w.action, !action.isEmpty {
+                                Text(" · " + action)
+                                    .foregroundStyle(Theme.ink3)
+                                    .lineLimit(1).truncationMode(.tail)
+                                    .layoutPriority(1)
+                            }
+                        }
+                        .font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) { Rectangle().fill(Theme.cardStroke).frame(width: 1.5) }
+                        .padding(.top, 4)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -44,7 +44,11 @@ public struct NotchIsland: Equatable, Sendable {
         public var role: String
         public var title: String
         public var minutes: Int?
-        public init(role: String, title: String, minutes: Int?) { self.role = role; self.title = title; self.minutes = minutes }
+        /// 展开并停在「在忙」页时才填入的简短当前动作；其余时候为 nil。
+        public var action: String?
+        public init(role: String, title: String, minutes: Int?, action: String? = nil) {
+            self.role = role; self.title = title; self.minutes = minutes; self.action = action
+        }
     }
 
     /// 一个在干活的机器人（或不归属任何机器人的工人）。
@@ -64,12 +68,18 @@ public struct NotchIsland: Equatable, Sendable {
         public var workingSessionId: String?
         /// 展示用的目标对话名（「主对话」或正在干活的那段对话名）。
         public var chatTitle: String
+        /// 展开并停在「在忙」页时才填入的「正在：…」一行；收起态或其它页签一律为 nil。
+        public var activity: String?
+        /// 展开并停在「在忙」页且本轮中途说过话时才填入的「刚说：…」一行；其余时候为 nil。
+        public var lastSaid: String?
         public init(id: String, name: String, isRemote: Bool, title: String, workers: [Worker], minutes: Int?,
                     jump: JumpTarget, isLooseWorker: Bool = false, host: HostRef = .local,
-                    workingSessionId: String? = nil, chatTitle: String = "主对话") {
+                    workingSessionId: String? = nil, chatTitle: String = "主对话",
+                    activity: String? = nil, lastSaid: String? = nil) {
             self.id = id; self.name = name; self.isRemote = isRemote; self.title = title
             self.workers = workers; self.minutes = minutes; self.jump = jump; self.isLooseWorker = isLooseWorker
             self.host = host; self.workingSessionId = workingSessionId; self.chatTitle = chatTitle
+            self.activity = activity; self.lastSaid = lastSaid
         }
     }
 
@@ -177,7 +187,8 @@ public struct NotchIsland: Equatable, Sendable {
     public static func build(_ snap: MonitorSnapshot, now: Date = Date(), answered: Set<String> = [],
                              hiddenUnread: Set<String> = [], justDone: String? = nil,
                              justDoneHost: HostRef? = nil, archive: ArchiveBook = ArchiveBook(),
-                             snoozed: Set<String> = [], includeRecent: Bool = false) -> NotchIsland {
+                             snoozed: Set<String> = [], includeRecent: Bool = false,
+                             includeBusyActivity: Bool = false) -> NotchIsland {
         let cards = PanelModel.attentionCards(snap, answered: answered, hiddenUnread: hiddenUnread)
         let earliest: (PanelModel.Attention, PanelModel.Attention) -> Bool = { a, b in
             let x = a.updatedAt ?? .distantFuture, y = b.updatedAt ?? .distantFuture
@@ -210,17 +221,30 @@ public struct NotchIsland: Equatable, Sendable {
             } else {
                 rowTitle = b.workingTitles.first.map { Summary.oneLine($0, max: 60) } ?? (b.isWorking ? "在干活" : "已交给工人")
             }
+            var activityText: String? = nil
+            var lastSaidText: String? = nil
+            if includeBusyActivity && b.isWorking {
+                let live = target.sessionId.flatMap { b.workingActivities[$0] } ?? b.workingActivities.values.first
+                activityText = BusyActivity.activityLine(live)
+                lastSaidText = BusyActivity.lastSaidLine(live)
+            }
             return Busy(id: b.id, name: b.name, isRemote: b.host.isRemote,
                         title: rowTitle,
-                        workers: b.workingWorkers.map { Worker(role: $0.role, title: Summary.oneLine($0.title, max: 60), minutes: mins($0.stateSince)) },
+                        workers: b.workingWorkers.map {
+                            Worker(role: $0.role, title: Summary.oneLine($0.title, max: 60), minutes: mins($0.stateSince),
+                                   action: includeBusyActivity ? BusyActivity.describe($0.liveActivity) : nil)
+                        },
                         minutes: mins(b.workingSince ?? b.workingWorkers.compactMap(\.stateSince).min()),
                         jump: b.busyJump, isLooseWorker: false, host: b.host,
-                        workingSessionId: target.sessionId, chatTitle: target.chatTitle)
+                        workingSessionId: target.sessionId, chatTitle: target.chatTitle,
+                        activity: activityText, lastSaid: lastSaidText)
         }
         busy += snap.allLooseWorkers.filter(\.isWorking).map { w in
             Busy(id: w.id, name: w.botName.map { "\($0) 的\(w.role)" } ?? w.role, isRemote: w.host.isRemote,
                  title: Summary.oneLine(w.title, max: 60), workers: [], minutes: mins(w.stateSince), jump: w.jump,
-                 isLooseWorker: true, host: w.host)
+                 isLooseWorker: true, host: w.host,
+                 activity: includeBusyActivity ? BusyActivity.activityLine(w.liveActivity) : nil,
+                 lastSaid: includeBusyActivity ? BusyActivity.lastSaidLine(w.liveActivity) : nil)
         }
 
         let activeJustDone = pages.isEmpty ? justDone : nil

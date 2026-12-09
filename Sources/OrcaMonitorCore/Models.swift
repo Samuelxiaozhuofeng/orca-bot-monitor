@@ -47,12 +47,15 @@ public struct WorkerStatus: Hashable, Sendable, Identifiable {
     public var stateSince: Date?      // 进入当前状态的时间
     public var lastSaid: String?
     public var jump: JumpTarget
+    /// 正在干活时的实时动作（仅在刘海「在忙」页展开时展示）。
+    public var liveActivity: LiveActivity?
 
     public init(sessionId: String, botName: String?, host: HostRef, role: String, title: String,
-                isWorking: Bool, stateSince: Date?, lastSaid: String?, jump: JumpTarget) {
+                isWorking: Bool, stateSince: Date?, lastSaid: String?, jump: JumpTarget,
+                liveActivity: LiveActivity? = nil) {
         self.sessionId = sessionId; self.botName = botName; self.host = host; self.role = role
         self.title = title; self.isWorking = isWorking; self.stateSince = stateSince
-        self.lastSaid = lastSaid; self.jump = jump
+        self.lastSaid = lastSaid; self.jump = jump; self.liveActivity = liveActivity
     }
 }
 
@@ -92,6 +95,8 @@ public struct BotStatus: Hashable, Sendable, Identifiable {
     public var workingChatIds: Set<String> = []
     /// 正在干活的聊天 id → 友好标题（保证追加话展示的对话名与实际发送对话严格对应）。
     public var workingChatTitles: [String: String] = [:]
+    /// 正在干活的聊天 id → 实时动作（`toolName` / `toolInput` / 本轮中途说的最新一句 / 在跑帮手数）。
+    public var workingActivities: [String: LiveActivity] = [:]
     /// bot 主页工作区的选择器（`worktree ps` 里 botHome 那个的 worktreeId，如 `folder:<id>`）；开新对话用。
     public var homeWorktreeId: String?
     public var workingSince: Date?

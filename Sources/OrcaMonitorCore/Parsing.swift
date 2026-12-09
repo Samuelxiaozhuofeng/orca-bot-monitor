@@ -109,6 +109,7 @@ public enum OrcaParser {
                 let wakingPrompt = text(a["prompt"])
                 let chatTitle = text(activity["title"]) ?? text(a["taskTitle"]) ?? text(a["displayName"])
                 let unread = (activity["unread"] as? Bool) == true
+                let liveActivity: LiveActivity? = working ? Self.parseLiveActivity(a, lastSaid: said) : nil
 
                 if isHome, let name = botName {
                     // bot 主页里的每个 agent 都是这个 bot 自己的一个聊天。
@@ -122,6 +123,7 @@ public enum OrcaParser {
                         bot.isWorking = true
                         bot.workingChatIds.insert(sid)
                         bot.workingChatTitles[sid] = friendly
+                        if let liveActivity { bot.workingActivities[sid] = liveActivity }
                         bot.workingTitles.append(friendly)
                         if let s = since { bot.workingSince = min(bot.workingSince ?? s, s) }
                     }
@@ -150,7 +152,8 @@ public enum OrcaParser {
                     let jump: JumpTarget = isGit && !wtId.isEmpty ? .worktree(id: wtId, host: host)
                         : (botName.map { .botChat(bot: $0, chatId: sid, host: host, botId: botIds[$0]) } ?? .appOnly)
                     let w = WorkerStatus(sessionId: sid, botName: botName, host: host, role: role, title: task,
-                                         isWorking: working, stateSince: since, lastSaid: said, jump: jump)
+                                         isWorking: working, stateSince: since, lastSaid: said, jump: jump,
+                                         liveActivity: liveActivity)
                     if let name = botName {
                         bots[name]!.workers.append(w)
                         bump(&bots[name]!.lastActivity, updated)

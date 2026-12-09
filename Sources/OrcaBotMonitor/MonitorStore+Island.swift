@@ -14,6 +14,7 @@ extension MonitorStore {
             // 两个派活界面不能同时开：打开刘海模式时先收掉快速派活小窗（关掉时岛整个拆掉）。
             if newValue { quick.close(reason: "改用刘海动态岛") }
             island.setEnabled(newValue)
+            if !newValue { schedule() }
         }
     }
 
@@ -42,6 +43,9 @@ extension MonitorStore {
                     guard let self, self.island.homeOpen != open else { return }
                     self.island.homeOpen = open
                     self.syncIsland()
+                },
+                watchingBusyChanged: { [weak self] watching in
+                    self?.setIslandWatchingBusy(watching)
                 }
             )
             return c
@@ -59,6 +63,14 @@ extension MonitorStore {
         AppLog.info("刘海动态岛：已设「\(item.title)」30 分钟后再提醒")
     }
 
+    /// 岛进入或离开「展开且停在在忙页」：立即同步动作文字，并把对话库信号最小间隔切到 3 秒或恢复 15 秒。
+    func setIslandWatchingBusy(_ watching: Bool) {
+        guard island.watchingBusy != watching else { return }
+        island.watchingBusy = watching
+        if island.enabled { syncIsland() }
+        schedule()
+    }
+
     /// 和菜单栏同一时机：开关关着时什么都不算。
     func syncIsland() {
         guard island.enabled else { return }
@@ -67,7 +79,8 @@ extension MonitorStore {
                                        hiddenUnread: readUnread.markers.union(allSuppressedUnreadMarkers()),
                                        justDone: island.justDone, justDoneHost: island.justDoneHost,
                                        archive: archive, snoozed: island.activeSnoozedKeys(now: now),
-                                       includeRecent: island.homeOpen))
+                                       includeRecent: island.homeOpen,
+                                       includeBusyActivity: island.watchingBusy))
         island.controller?.refreshDispatchBots(allBots)
     }
 
