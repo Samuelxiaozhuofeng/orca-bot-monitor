@@ -73,6 +73,9 @@ extension AppDelegate {
         case "countdown":
             c?.setExpanded(true)
             if let label = c?.ui.page?.decision?.options.first?.label { c?.choose(label) }
+        case "accept-unread-one", "accept-unread-multi", "accept-missing",
+             "accept-recent-loading", "accept-rework", "accept-countdown":
+            Self.acceptPose(pose, store: store)
         default: Self.dispatchPose(pose, store: store)
         }
     }
@@ -335,6 +338,119 @@ enum IslandFixtures {
                                "当前已占用 6.4 GB，清理不影响正在跑的任务。", ["自动清理", "先保留"], minutes: 2)]
             return [HostSnapshot(host: .local, reachable: true, bots: [calendar, coder], needsYou: items),
                     HostSnapshot(host: vps, reachable: true, bots: [BotStatus(name: "云端助手", host: vps)], needsYou: remote)]
+        }
+    }
+}
+
+extension AppDelegate {
+    /// 交付就地验收截图姿态（背后画图、不上屏、假图只落在临时目录）。
+    @MainActor
+    static func acceptPose(_ pose: String, store: MonitorStore) {
+        let shots = AcceptDebugImages.ensureSampleFiles()
+        if pose == "accept-recent-loading" {
+            store.debugFreeze(hosts: IslandFixtures.hosts("just-done"), loaded: true)
+            store.island.justDoneDuration = 600
+            store.island.flashJustDone("笔记整理")
+            guard let c = store.island.controller else { return }
+            c.setExpanded(true)
+            c.selectTab(.recent)
+            if let jd = store.island.model.state.justDoneDetail {
+                c.recentLoadTask?.cancel()
+                c.recentLoadTask = nil
+                c.ui.recentContent[IslandUIState.recentKey(jd)] = .loading(
+                    fallback: "刚刚忙完：已把刘海动态岛视觉精修与深浅色对比图整理好，详情如下…"
+                )
+                c.schedulePlace()
+            }
+            return
+        }
+
+        store.debugFreeze(hosts: IslandFixtures.hosts("tabs-unread"), loaded: true)
+        store.syncIsland()
+        guard let c = store.island.controller else { return }
+        c.setExpanded(true)
+        c.selectTab(.unread)
+        guard let page = c.ui.unreadResolved.page else { return }
+        c.loadTask?.cancel()
+        c.loadTask = nil
+        let key = IslandUIState.unreadKey(page)
+
+        switch pose {
+        case "accept-unread-one":
+            c.ui.unreadContent[key] = .loaded("""
+            刘海动态岛的浅色、深色以及外接屏胶囊降级态都调好了，单张宽幅预览图如下：\n![图1](\(shots[0]))
+            """)
+        case "accept-unread-multi":
+            c.ui.unreadContent[key] = .loaded("""
+            刘海动态岛的浅色、深色以及外接屏胶囊降级态都调好了，五张对比截图附在下面：\n`\(shots[0])` `\(shots[1])` `\(shots[2])` `\(shots[3])` `\(shots[4])`
+            """)
+        case "accept-missing":
+            let missing1 = "/tmp/orca-accept-missing-\(UUID().uuidString)-1.png"
+            let missing2 = "/tmp/orca-accept-missing-\(UUID().uuidString)-2.png"
+            c.ui.unreadContent[key] = .loaded("""
+            截图目录部分文件已被临时清理，第一张仍可点开快速查看：\n`\(shots[0])` `\(missing1)` `\(missing2)`
+            """)
+        case "accept-rework":
+            c.ui.unreadContent[key] = .loaded("""
+            刘海动态岛的浅色、深色以及外接屏胶囊降级态都调好了，截图附在下面：
+            \(shots[0])
+            \(shots[1])
+            \(shots[2])
+            """)
+            let target = IslandReplyTarget.forUnread(page)
+            c.setAcceptMode(.rework, for: target)
+            c.updateReplyDraft("第 2 张暗色卡片描边再柔和一点", for: target.draftKey)
+        case "accept-countdown":
+            c.ui.unreadContent[key] = .loaded("""
+            全部检查已通过，打包脚本和省电守卫测试全部绿灯：\(shots[0])
+            """)
+            c.replyUndoDelay = 3
+            let target = IslandReplyTarget.forUnread(page)
+            _ = c.submitAcceptQuick(target, text: "通过")
+        default:
+            break
+        }
+        c.schedulePlace()
+    }
+}
+
+private enum AcceptDebugImages {
+    static func ensureSampleFiles() -> [String] {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("orca-accept-debug-shots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let specs: [(name: String, bg: NSColor, card: NSColor, accent: NSColor)] = [
+            ("shot-1.png", NSColor(srgbRed: 0.89, green: 0.93, blue: 0.95, alpha: 1), .white, NSColor(srgbRed: 0.13, green: 0.31, blue: 0.36, alpha: 1)),
+            ("shot-2.png", NSColor(srgbRed: 0.10, green: 0.12, blue: 0.15, alpha: 1), NSColor(srgbRed: 0.15, green: 0.17, blue: 0.21, alpha: 1), NSColor(srgbRed: 0.45, green: 0.76, blue: 0.84, alpha: 1)),
+            ("shot-3.png", NSColor(srgbRed: 0.93, green: 0.91, blue: 0.88, alpha: 1), .white, NSColor(srgbRed: 0.20, green: 0.50, blue: 0.37, alpha: 1)),
+            ("shot-4.png", NSColor(srgbRed: 0.14, green: 0.16, blue: 0.19, alpha: 1), NSColor(srgbRed: 0.20, green: 0.22, blue: 0.26, alpha: 1), NSColor(srgbRed: 0.72, green: 0.29, blue: 0.23, alpha: 1)),
+            ("shot-5.png", NSColor(srgbRed: 0.87, green: 0.90, blue: 0.92, alpha: 1), .white, NSColor(srgbRed: 0.62, green: 0.40, blue: 0.09, alpha: 1)),
+        ]
+        return specs.map { spec in
+            let url = dir.appendingPathComponent(spec.name)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                writePNG(to: url, bg: spec.bg, card: spec.card, accent: spec.accent)
+            }
+            return url.path
+        }
+    }
+
+    private static func writePNG(to url: URL, bg: NSColor, card: NSColor, accent: NSColor) {
+        let w = 320, h = 200
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        bg.setFill(); NSRect(x: 0, y: 0, width: w, height: h).fill()
+        NSColor.black.setFill(); NSBezierPath(roundedRect: NSRect(x: 68, y: 88, width: 184, height: 112), xRadius: 14, yRadius: 14).fill()
+        card.setFill(); NSBezierPath(roundedRect: NSRect(x: 76, y: 96, width: 168, height: 86), xRadius: 10, yRadius: 10).fill()
+        accent.setFill(); NSBezierPath(roundedRect: NSRect(x: 88, y: 158, width: 84, height: 10), xRadius: 5, yRadius: 5).fill()
+        accent.withAlphaComponent(0.22).setFill(); NSBezierPath(roundedRect: NSRect(x: 88, y: 110, width: 64, height: 20), xRadius: 6, yRadius: 6).fill()
+        accent.setFill(); NSBezierPath(roundedRect: NSRect(x: 158, y: 110, width: 74, height: 20), xRadius: 6, yRadius: 6).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        if let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: url)
         }
     }
 }

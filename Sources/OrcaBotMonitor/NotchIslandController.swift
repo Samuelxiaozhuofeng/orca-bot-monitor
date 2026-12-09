@@ -47,6 +47,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     private var expandTask: Task<Void, Never>?
     private var collapseTask: Task<Void, Never>?
     var loadTask: Task<Void, Never>?
+    var recentLoadTask: Task<Void, Never>?
     var replyTasks: [String: Task<Void, Never>] = [:]
     var keyMonitor: Any?
     private var outboxSink: AnyCancellable?
@@ -97,7 +98,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         observers = []
         cancelHoverTasks()
         teardownDrop()
-        loadTask?.cancel(); loadTask = nil
+        cancelAcceptLoads()
         for (_, t) in replyTasks { t.cancel() }
         replyTasks = [:]
         removeKeyMonitor()
@@ -167,7 +168,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         }
         let nextWidth = targetSize().width
         if ui.contentWidth != nextWidth { ui.contentWidth = nextWidth }
-        if ui.expanded, ui.activeTab == .unread, let p = ui.unreadResolved.page { loadUnread(p) }
+        loadExpandedContentIfNeeded()
         if !isShown { show() } else { place(duration: duration) }
     }
 
@@ -263,7 +264,8 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
             ui.expandedRecentId = nil
             if ui.hasKeyboard || ui.focusedDraftKey != nil || panel?.allowsKey == true { relinquishKeyboard() }
             stopExpandedHelpers()
-            loadTask?.cancel(); loadTask = nil
+            cancelAcceptLoads()
+            quickLook.close()
             if wasJustDone && !isHeldOpen { actions.clearJustDone() }
             dispatchDidCollapse()
         }
@@ -272,7 +274,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         syncWatchingBusy()
         let nextWidth = targetSize().width
         if ui.contentWidth != nextWidth { ui.contentWidth = nextWidth }
-        if on, ui.activeTab == .unread, let p = ui.unreadResolved.page { loadUnread(p) }
+        loadExpandedContentIfNeeded()
         // 先在布局周期之外把新内容量一遍（视图把高度报回 contentHeightChanged），再一次性设好窗口尺寸。
         if isShown { host?.layoutSubtreeIfNeeded() }
         pendingDuration = on ? 0.22 : 0.18
@@ -477,11 +479,11 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         return p.contentView !== host && host.superview === p.contentView
     }
 
-    /// 调试截图：在背后把岛画成图片（等未读全文读完）。
+    /// 调试截图：在背后把岛画成图片（等未读 / 刚忙完按需读全文读完）。
     func snapshot() -> NSBitmapImageRep? {
         guard let p = panel, let view = p.contentView, isShown else { return nil }
         for _ in 0..<150 {
-            if let p = ui.page, ui.expanded, case .loading = ui.unreadContent[IslandUIState.unreadKey(p)] {
+            if loadTask != nil || recentLoadTask != nil {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.02)); continue
             }
             break

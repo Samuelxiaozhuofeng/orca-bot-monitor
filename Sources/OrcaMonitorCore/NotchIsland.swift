@@ -93,6 +93,8 @@ public struct NotchIsland: Equatable, Sendable {
         public var chatTitle: String
         /// 最后说话那段对话的编号；为 nil 时确定不了对话，拦住不发并明说。
         public var sessionId: String?
+        /// 供按需读全文缓存用的稳定标识（对话编号 + 最后动静时间）。
+        public var readMarker: String?
         /// 它最后说的话（摘要或正文）。
         public var lastSaid: String
         /// 多久以前（如「刚刚」「12 分钟前」）。
@@ -100,9 +102,10 @@ public struct NotchIsland: Equatable, Sendable {
         public var jump: JumpTarget
 
         public init(id: String, name: String, host: HostRef, chatTitle: String, sessionId: String?,
-                    lastSaid: String, agoText: String, jump: JumpTarget) {
+                    lastSaid: String, agoText: String, jump: JumpTarget, readMarker: String? = nil) {
             self.id = id; self.name = name; self.host = host; self.chatTitle = chatTitle
-            self.sessionId = sessionId; self.lastSaid = lastSaid; self.agoText = agoText; self.jump = jump
+            self.sessionId = sessionId; self.readMarker = readMarker
+            self.lastSaid = lastSaid; self.agoText = agoText; self.jump = jump
         }
     }
 
@@ -255,8 +258,13 @@ public struct NotchIsland: Equatable, Sendable {
             let chatTitle = (b.lastTopic?.isEmpty == false) ? b.lastTopic! : "主对话"
             let said = b.lastSaid.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
             let jump: JumpTarget = sid.map { .botChat(bot: b.name, chatId: $0, host: b.host, botId: b.botId) } ?? b.jump
+            let marker: String? = sid.map { s in
+                let ts = b.lastActivity.map { String(Int64(($0.timeIntervalSince1970 * 1000).rounded())) } ?? "0"
+                return "recent:\(s)@\(ts)"
+            }
             return Recent(id: b.id, name: b.name, host: b.host, chatTitle: chatTitle, sessionId: sid,
-                          lastSaid: String(said.prefix(600)), agoText: TimeText.ago(b.lastActivity, now: now), jump: jump)
+                          lastSaid: String(said.prefix(600)), agoText: TimeText.ago(b.lastActivity, now: now),
+                          jump: jump, readMarker: marker)
         }
 
         var recent: [Recent] = []

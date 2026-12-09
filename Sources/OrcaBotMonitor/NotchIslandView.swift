@@ -26,6 +26,10 @@ struct IslandViewActions {
     func focusReplyInput(_ key: String) { c?.focusReplyInput(key) }
     func updateReplyDraft(_ text: String, for key: String) { c?.updateReplyDraft(text, for: key) }
     func submitReply(_ target: IslandReplyTarget) { _ = c?.submitReply(target) }
+    func setAcceptMode(_ mode: IslandAcceptMode?, for target: IslandReplyTarget) { c?.setAcceptMode(mode, for: target) }
+    func submitAcceptQuick(_ target: IslandReplyTarget, _ text: String) { _ = c?.submitAcceptQuick(target, text: text) }
+    func submitAcceptComposer(_ target: IslandReplyTarget) { _ = c?.submitAcceptComposer(target) }
+    func openQuickLook(_ paths: [String], _ index: Int) { _ = c?.openQuickLook(paths: paths, startAt: index) }
     func undoReply(_ key: String) { c?.undoReply(key) }
     func retryReply(_ key: String) { c?.retryReply(key) }
     func height(_ h: CGFloat) { c?.contentHeightChanged(h) }
@@ -131,7 +135,7 @@ struct NotchIslandRoot: View {
             .transition(.opacity)
             }
         }
-        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 11)
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.background))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
