@@ -58,29 +58,8 @@ public struct PanelModel: Sendable, Equatable {
                              answered: Set<String> = [], readUnread: Set<String> = [],
                              suppressedUnread: Set<String> = [],
                              filtered: [FilteredUnreadItem] = []) -> PanelModel {
-        var attention: [Attention] = []
-        for item in snap.allNeedsYou where !(0..<item.askCount).allSatisfy({ answered.contains(item.answerKey($0)) }) {
-            attention.append(Attention(id: "item|\(item.id)", kind: .needsYou,
-                                       title: Summary.oneLine(item.title, max: 60), botName: item.botName, host: item.host,
-                                       headline: "等你拍板：\(Summary.oneLine(item.title, max: 40))",
-                                       summary: item.summary, jump: item.jump, item: item,
-                                       updatedAt: item.updatedAt))
-        }
-        let hiddenUnread = readUnread.union(suppressedUnread)
+        let attention = attentionCards(snap, answered: answered, hiddenUnread: readUnread.union(suppressedUnread))
         let bots = snap.allBots
-        for bot in bots {
-            let unread = visibleUnread(for: bot, readUnread: hiddenUnread)
-            guard unread.show else { continue }
-            let chats = unread.chats
-            let summary = (chats.first?.summary ?? (bot.unreadChats.isEmpty ? bot.unreadSummary : nil))
-                .map { Summary.oneLine($0, max: 80) }
-            attention.append(Attention(id: "unread|\(bot.id)", kind: .unread, title: nil, botName: bot.name, host: bot.host,
-                                       headline: chats.count > 1 ? "有 \(chats.count) 段新回复没看" : "有新回复没看",
-                                       summary: summary, jump: chats.first?.jump ?? bot.unreadJump,
-                                       unreadMarkers: chats.map(\.marker),
-                                       unreadSessionId: chats.first?.sessionId,
-                                       updatedAt: chats.first?.updatedAt ?? bot.lastActivity))
-        }
 
         let working = bots.filter(\.isBusy).sorted { a, b in
             (a.workingSince ?? a.workingWorkers.compactMap(\.stateSince).min() ?? now) <
@@ -106,6 +85,34 @@ public struct PanelModel: Sendable, Equatable {
                           older: older, archived: archived, filtered: filtered, unreachableNotes: notes,
                           menuTitle: menuTitle(busy: busyCount, waiting: attention.count,
                                                localDown: snap.hosts.first { $0.host == .local }?.reachable == false))
+    }
+
+    /// 「等你拍板 / 有未读」卡片（面板与刘海动态岛共用同一口径）：没答完的事项在前，然后是没被本机收起的未读。
+    /// hiddenUnread：本机已标为已读 ∪ 智能过滤判定中 / 已过滤的未读 marker。
+    public static func attentionCards(_ snap: MonitorSnapshot, answered: Set<String>, hiddenUnread: Set<String>) -> [Attention] {
+        var attention: [Attention] = []
+        for item in snap.allNeedsYou where !(0..<item.askCount).allSatisfy({ answered.contains(item.answerKey($0)) }) {
+            attention.append(Attention(id: "item|\(item.id)", kind: .needsYou,
+                                       title: Summary.oneLine(item.title, max: 60), botName: item.botName, host: item.host,
+                                       headline: "等你拍板：\(Summary.oneLine(item.title, max: 40))",
+                                       summary: item.summary, jump: item.jump, item: item,
+                                       updatedAt: item.updatedAt))
+        }
+        for bot in snap.allBots {
+            let unread = visibleUnread(for: bot, readUnread: hiddenUnread)
+            guard unread.show else { continue }
+            let chats = unread.chats
+            let summary = (chats.first?.summary ?? (bot.unreadChats.isEmpty ? bot.unreadSummary : nil))
+                .map { Summary.oneLine($0, max: 80) }
+            attention.append(Attention(id: "unread|\(bot.id)", kind: .unread, title: nil, botName: bot.name, host: bot.host,
+                                       headline: chats.count > 1 ? "有 \(chats.count) 段新回复没看" : "有新回复没看",
+                                       summary: summary, jump: chats.first?.jump ?? bot.unreadJump,
+                                       unreadMarkers: chats.map(\.marker),
+                                       unreadSessionId: chats.first?.sessionId,
+                                       updatedAt: chats.first?.updatedAt ?? bot.lastActivity))
+        }
+
+        return attention
     }
 
     /// 只算「几个在干活、几件等你」（给菜单栏用），面板关着时不整理卡片文字也不做排序。

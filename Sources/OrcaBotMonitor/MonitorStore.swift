@@ -135,6 +135,8 @@ final class MonitorStore: ObservableObject {
     let quick: QuickDispatchController
     /// 悬停「等你拍板 / 有未读」卡片时在面板旁浮出的全文预览卡。
     let preview: AttentionPreviewController
+    /// 刘海动态岛（见 MonitorStore+Island.swift）。
+    let island: NotchIslandHub
     let hotKeys: HotKeySettings
     private(set) var recorder: HotKeyRecorderController!
 
@@ -154,6 +156,7 @@ final class MonitorStore: ObservableObject {
         quick = QuickDispatchController(replies: replies, defaults: defaults)
         preview = AttentionPreviewController(reader: debugOrTest ? FullMessageReader(runner: DebugSendRunner()) : FullMessageReader())
         preview.setPanelVisible(isPanelVisible)
+        island = NotchIslandHub(defaults: defaults)
         var press: () -> Void = {}
         hotKeys = autoStart
             ? HotKeySettings(defaults: defaults, onPress: { press() })
@@ -191,6 +194,7 @@ final class MonitorStore: ObservableObject {
         smartFilter.onActiveChange = { [weak self] in self?.handleSmartFilterStateChange() }
         press = { [weak self] in self?.toggleQuickDispatch() }
         setUpMessaging()
+        setUpIsland(start: autoStart)
         if autoStart {
             log("启动，定时检查间隔 \(refreshInterval) 秒")
             if !Self.isDebugState { startScheduling() }
@@ -278,6 +282,7 @@ final class MonitorStore: ObservableObject {
         if notificationsOn {
             for e in events { notifier.post(e) }
         }
+        noteIslandEvents(events)
         if !events.isEmpty { log("通知：" + events.map(\.title).joined(separator: "；")) }
     }
 
@@ -294,7 +299,7 @@ final class MonitorStore: ObservableObject {
         if !removed.isEmpty { rebuildPanel() }
     }
 
-    private func currentSnapshot(now: Date = Date()) -> MonitorSnapshot {
+    func currentSnapshot(now: Date = Date()) -> MonitorSnapshot {
         let ordered = ([HostRef.local] + hostOrder.filter { $0 != .local }).compactMap { hosts[$0] }
         return MonitorSnapshot(hosts: ordered, takenAt: now)
     }
@@ -333,6 +338,7 @@ final class MonitorStore: ObservableObject {
         menuBarModel.update(MenuBarStatus.make(loaded: hasLoadedOnce, localDown: localDown,
                                                busy: c.busy, waiting: c.waiting,
                                                showCounts: showMenuBarCounts))
+        syncIsland()
     }
 
     /// 能派活的所有 bot（本机 + 连得上的远程）。
@@ -417,43 +423,6 @@ final class MonitorStore: ObservableObject {
         }
     }
 
-    /// 快速派活小条：按快捷键或点面板底部「派活」。
-    func toggleQuickDispatch() {
-        quick.toggle(bots: allBots)
-    }
-
-    func openQuickDispatch(offscreen: Bool = false) {
-        preview.hideImmediately()
-        if offscreen { quick.show(bots: allBots, offscreen: true); return }
-        NSApp.keyWindow?.orderOut(nil)
-        quick.show(bots: allBots)
-    }
-
-    /// 从浮卡点「回复」：收起面板和浮卡，打开快速派活并预选这个机器人和这段对话，复用浮卡已拿到的回复正文。
-    func openQuickDispatchForReply(_ attention: PanelModel.Attention, replyText: String? = nil, offscreen: Bool = false) {
-        preview.hideImmediately()
-        let fallback = attention.kind == .needsYou ? (attention.title ?? "拍板对话") : "未读对话"
-        let quote = resolveReplyQuote(for: attention, loadedText: replyText)
-        let preselect = QuickDispatchPreselect(host: attention.host, botName: attention.botName,
-                                               sessionId: attention.replySessionId, fallbackTitle: fallback,
-                                               replyQuote: quote)
-        if offscreen { quick.show(bots: allBots, preselect: preselect, offscreen: true); return }
-        NSApp.keyWindow?.orderOut(nil)
-        for w in NSApp.windows where w.isVisible && String(describing: type(of: w)).contains("MenuBarExtraWindow") {
-            w.orderOut(nil)
-        }
-        quick.show(bots: allBots, preselect: preselect)
-    }
-
-    private func resolveReplyQuote(for attention: PanelModel.Attention, loadedText: String?) -> String? {
-        let bot = allBots.first { $0.name == attention.botName && $0.host == attention.host }
-        let candidates: [String?] = [
-            loadedText, attention.kind == .needsYou ? attention.item?.fullText : nil,
-            attention.summary, bot?.unreadSummary, bot?.lastSaid
-        ]
-        return candidates.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
-    }
-
     /// 归档：把一个忙完的 bot 从「最近刚忙完」里收起来。只记在本机，不动 Orca；它有新动静会自动回来。
     func archiveBot(_ bot: BotStatus) {
         archive.archive(bot)
@@ -527,13 +496,4 @@ final class MonitorStore: ObservableObject {
     }
 
     private func log(_ s: String) { AppLog.info(s) }
-}
-
-/// 运行日志：写到系统日志（`log show --predicate 'subsystem == "local.orca-bot-monitor"'` 可查）和标准错误。
-enum AppLog {
-    private static let logger = Logger(subsystem: "local.orca-bot-monitor", category: "app")
-    static func info(_ s: String) {
-        logger.info("\(s, privacy: .public)")
-        FileHandle.standardError.write(("[OrcaBotMonitor] " + s + "\n").data(using: .utf8)!)
-    }
 }
