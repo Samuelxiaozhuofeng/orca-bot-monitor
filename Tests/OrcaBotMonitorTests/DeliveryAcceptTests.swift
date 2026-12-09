@@ -513,12 +513,171 @@ struct DeliveryAcceptTests {
         #expect(hCounting <= 340, "倒数条高度 \(hCounting) 须 ≤ 340pt")
         c.undoReply(target.draftKey)
 
-        // 5. 刚忙完页签展开其中一行（含 3 条列表）
+        // 5. 刚忙完列表展开其中一行（含 3 条列表）
         c.selectTab(.recent)
         c.toggleRecentRow(r1.id)
         c.recentLoadTask?.cancel(); c.recentLoadTask = nil
         c.ui.recentContent[IslandUIState.recentKey(c.model.state.recent[0])] = .loaded(longText + "\n\n![1](\(p1)) ![2](\(p2))")
         let hRecentList = await measureWindowHeight()
         #expect(hRecentList <= 340, "刚忙完列表展开态高度 \(hRecentList) 须 ≤ 340pt")
+    }
+
+    // MARK: - 6. 审查回归 3 条（未读返工不串在忙、切换不卡读取中、失败刷新不重读）
+
+    @Test("审查回归 1：未读卡点「要返工」未发后切走，同对话变成在忙追加「继续」回车只发原话，派活卡不受影响")
+    func reworkModeDoesNotLeakToBusyOrDispatchOnEnter() async {
+        let (c, spy, _) = makeController(undo: 0.05)
+        let sameSid = "chat-shared-1"
+        let u = unreadBot("甲", sid: sameSid)
+        let keeper = recentBot("乙", sid: "chat-other", minutesAgo: 3)
+        push(c, bots: [u, keeper])
+
+        // 1. 未读卡点「要返工」（留着模式、不发送）→ 切走
+        c.setExpanded(true)
+        let unreadTarget = IslandReplyTarget.forUnread(c.ui.unreadResolved.page!)
+        c.setAcceptMode(.rework, for: unreadTarget)
+        #expect(c.ui.acceptComposerMode[unreadTarget.draftKey] == .rework)
+        c.selectTab(.recent)
+
+        // 2. 同一段对话变成在忙 → 展开在忙行输入「继续」→ 回车
+        let busy = BotStatus(
+            name: "甲", host: .local, isWorking: true,
+            workingTitles: ["处理任务"], workingSince: Date(),
+            workingJump: .botChat(bot: "甲", chatId: sameSid, host: .local)
+        )
+        push(c, bots: [busy, keeper])
+        c.actions.bots = { [busy, keeper] }
+        c.selectTab(.busy)
+        c.toggleBusyRow(c.model.state.busy[0].id)
+        let busyTarget = IslandReplyTarget.forBusy(c.model.state.busy[0])
+        c.updateReplyDraft("继续", for: busyTarget.draftKey)
+        #expect(c.handleKey(.enter) == .submitted)
+
+        await acceptWaitFor { !spy.calls.isEmpty }
+        #expect(spy.calls.count == 1)
+        #expect(spy.calls.first?.message == "继续", "在忙追加回车绝不能带上「要返工：」前缀")
+
+        // 3. 派活卡同样不受 acceptComposerMode 影响
+        c.selectTab(.dispatch)
+        c.focusDispatchInput()
+        c.quickModel.setDestination(0)
+        c.quickModel.text = "正常派活"
+        #expect(c.handleKey(.enter) == .passThrough)
+        #expect(c.handleDispatchKey(.enter))
+        #expect(c.dispatchState.send?.request?.text == "正常派活")
+    }
+
+    @Test("审查回归 2：刚忙完列表行展开甲未返回就点乙再点回甲，乙甲先后返回后甲正常显示全文")
+    func recentRowSwitchBackReloadsInsteadOfStuckLoading() async {
+        var releaseA: CheckedContinuation<Data, Error>?
+        var releaseB: CheckedContinuation<Data, Error>?
+        let reader = MockReader()
+        reader.handler = { args in
+            let sid = args.first(where: { $0.hasPrefix("--id=") }) ?? ""
+            if sid.contains("chat-ra") {
+                return try await withCheckedThrowingContinuation { cont in
+                    releaseA = cont
+                }
+            }
+            if sid.contains("chat-rb") {
+                return try await withCheckedThrowingContinuation { cont in
+                    releaseB = cont
+                }
+            }
+            return Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"默认"}]}}"#.utf8)
+        }
+
+        let (c, _, _) = makeController(reader: reader)
+        let keeperBusy = BotStatus(name: "守门", host: .local, isWorking: true, workingTitles: ["干活"], workingSince: Date())
+        let a = recentBot("刚忙完甲", sid: "chat-ra", said: "甲摘要", minutesAgo: 1)
+        var b = recentBot("刚忙完乙", sid: "chat-rb", said: "乙摘要", minutesAgo: 2)
+        b = BotStatus(
+            name: b.name, host: .remote("vps1"), isWorking: false,
+            lastActivity: b.lastActivity, lastSaid: "乙摘要", lastTopic: "远程"
+        )
+        b.lastSaidChatId = "chat-rb"
+        push(c, bots: [keeperBusy, a, b])
+
+        c.setExpanded(true)
+        c.selectTab(.recent)
+        let rA = c.model.state.recent[0]
+        let rB = c.model.state.recent[1]
+
+        // 展开甲（未返回）→ 点乙（未返回）→ 再点回甲
+        c.toggleRecentRow(rA.id)
+        await acceptWaitFor { releaseA != nil }
+        c.toggleRecentRow(rB.id)
+        await acceptWaitFor { releaseB != nil }
+        c.toggleRecentRow(rA.id)
+
+        // 乙先返回、甲后返回
+        releaseB?.resume(returning: Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"乙完整"}]}}"#.utf8))
+        releaseA?.resume(returning: Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"甲完整正文"}]}}"#.utf8))
+
+        await acceptWaitFor {
+            if case .loaded(let t)? = c.recentContent(for: rA) { return t == "甲完整正文" }
+            return false
+        }
+        if case .loaded(let t)? = c.recentContent(for: rA) {
+            #expect(t == "甲完整正文")
+        } else {
+            Issue.record("甲切回后必须重新读出完整内容，不能一直卡在 loading（当前：\(String(describing: c.recentContent(for: rA)))）")
+        }
+    }
+
+    @Test("审查回归 3：刚忙完读全文失败后保持展开触发多次刷新不再重读，主人收起再展开可重试")
+    func recentReadFailureNotRetriedOnBackgroundRefresh() async {
+        var shouldFail = true
+        let reader = MockReader()
+        reader.handler = { args in
+            let sid = args.first(where: { $0.hasPrefix("--id=") }) ?? ""
+            if sid.contains("chat-jd") && shouldFail {
+                throw CLIError.timedOut(5)
+            }
+            return Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"重读成功全文"}]}}"#.utf8)
+        }
+
+        let (c, _, _) = makeController(reader: reader)
+        let keeperBusy = BotStatus(name: "守门", host: .local, isWorking: true, workingTitles: ["干活"], workingSince: Date())
+        let busyA = BotStatus(name: "甲", host: .local, isWorking: true, workingTitles: ["打包"], workingSince: Date())
+        push(c, bots: [keeperBusy, busyA])
+        // 从干活变刚忙完 → 进入 justDone 单卡
+        let doneA = recentBot("甲", sid: "chat-jd", said: "前600字保留", minutesAgo: 0.2)
+        push(c, bots: [keeperBusy, doneA], justDone: "甲")
+        #expect(c.ui.mode == .justDone)
+
+        c.pointerEntered()
+        c.setExpanded(true)
+        let jd = c.model.state.justDoneDetail!
+        await acceptWaitFor {
+            if case .failed? = c.recentContent(for: jd) { return true }
+            return false
+        }
+        let callsAfterFail = reader.calls.count
+        #expect(callsAfterFail == 1)
+
+        // 保持展开触发多次 stateChanged / render → 读取次数不能增加
+        for i in 1...3 {
+            var updatedBusy = keeperBusy
+            updatedBusy.workingSince = Date().addingTimeInterval(Double(-60 * i))
+            push(c, bots: [updatedBusy, doneA], justDone: "甲")
+        }
+        await acceptPause(0.1)
+        #expect(reader.calls.count == callsAfterFail, "读失败后保持展开，刷新/render 不得自动重读")
+
+        // 主人收起再展开可以重试并成功
+        shouldFail = false
+        c.setExpanded(false)
+        c.setExpanded(true)
+        await acceptWaitFor {
+            if case .loaded(let t)? = c.recentContent(for: jd) { return t == "重读成功全文" }
+            return false
+        }
+        #expect(reader.calls.count == 2)
+        if case .loaded(let t)? = c.recentContent(for: jd) {
+            #expect(t == "重读成功全文")
+        } else {
+            Issue.record("主人重新展开时应可重试读取并成功")
+        }
     }
 }

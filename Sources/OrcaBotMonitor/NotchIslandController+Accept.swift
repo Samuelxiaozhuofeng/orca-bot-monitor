@@ -8,16 +8,25 @@ extension NotchIslandController {
     }
 
     /// 刚忙完单卡 / 列表展开项展开时按需读全文（与未读的 `loadTask` 互不取消，不进后台定时读取）。
-    func loadRecent(_ recent: NotchIsland.Recent) {
+    /// `retryFailed` 仅在主人主动动作（展开、切入刚忙完页签、展开列表行）时为 true；背景刷新不重读已失败项。
+    func loadRecent(_ recent: NotchIsland.Recent, retryFailed: Bool = true) {
         let key = IslandUIState.recentKey(recent)
-        if case .loaded = ui.recentContent[key] { return }
+        switch ui.recentContent[key] {
+        case .loaded: return
+        case .failed where !retryFailed: return
+        default: break
+        }
         guard let sid = recent.sessionId, !sid.isEmpty else {
             ui.recentContent[key] = .loaded(recent.lastSaid)
             return
         }
         let marker = recent.readMarker ?? "recent:\(sid)@0"
-        if recentLoadTask != nil, case .loading = ui.recentContent[key] { return }
+        if recentLoadTask != nil, recentLoadKey == key { return }
+        if let prev = recentLoadKey, prev != key, case .loading = ui.recentContent[prev] {
+            ui.recentContent[prev] = nil
+        }
         recentLoadTask?.cancel()
+        recentLoadKey = key
         ui.recentContent[key] = .loading(fallback: recent.lastSaid)
         let reader = self.reader, host = recent.host
         recentLoadTask = Task { [weak self] in
@@ -31,7 +40,10 @@ extension NotchIslandController {
             }
             guard !Task.isCancelled, let self else { return }
             self.ui.recentContent[key] = result
-            self.recentLoadTask = nil
+            if self.recentLoadKey == key {
+                self.recentLoadTask = nil
+                self.recentLoadKey = nil
+            }
             self.schedulePlace()
         }
     }
@@ -71,14 +83,20 @@ extension NotchIslandController {
         return submitReply(target, overrideText: outbound, preservesDraft: false, isAcceptance: true)
     }
 
-    func loadExpandedContentIfNeeded() {
+    func loadExpandedContentIfNeeded(retryFailedRecent: Bool) {
         if ui.expanded, ui.activeTab == .unread, let p = ui.unreadResolved.page { loadUnread(p) }
-        if ui.expanded, ui.activeTab == .recent, ui.mode == .justDone, let jd = model.state.justDoneDetail { loadRecent(jd) }
+        if ui.expanded, ui.activeTab == .recent, ui.mode == .justDone, let jd = model.state.justDoneDetail {
+            loadRecent(jd, retryFailed: retryFailedRecent)
+        }
     }
 
     func cancelAcceptLoads() {
         loadTask?.cancel(); loadTask = nil
         recentLoadTask?.cancel(); recentLoadTask = nil
+        if let k = recentLoadKey {
+            if case .loading = ui.recentContent[k] { ui.recentContent[k] = nil }
+            recentLoadKey = nil
+        }
     }
 
     /// 打开系统原生快速查看（只放入存在的本机图片；开着期间扣住岛不收）。

@@ -176,8 +176,8 @@ extension NotchIslandController {
                 _ = submitDraft()
                 return .submitted
             }
-            if let target = currentFocusedReplyTarget() {
-                if ui.acceptComposerMode[target.draftKey] != nil {
+            if let (target, isAcceptance) = currentFocusedReplyTarget() {
+                if isAcceptance, ui.acceptComposerMode[target.draftKey] != nil {
                     _ = submitAcceptComposer(target)
                 } else {
                     _ = submitReply(target)
@@ -204,26 +204,30 @@ extension NotchIslandController {
         return ""
     }
 
-    private func currentFocusedReplyTarget() -> IslandReplyTarget? {
+    private func currentFocusedReplyTarget() -> (target: IslandReplyTarget, isAcceptance: Bool)? {
         guard let k = ui.focusedDraftKey else { return nil }
         switch ui.activeTab {
         case .unread:
             guard let p = ui.unreadResolved.page else { return nil }
             let t = IslandReplyTarget.forUnread(p)
-            return t.draftKey == k ? t : nil
+            return t.draftKey == k ? (t, true) : nil
         case .busy:
             guard let bid = ui.expandedBusyId, let b = model.state.busy.first(where: { $0.id == bid }) else { return nil }
             let t = IslandReplyTarget.forBusy(b)
-            return t.draftKey == k ? t : nil
+            return t.draftKey == k ? (t, false) : nil
         case .recent:
             if ui.mode == .justDone, let jd = model.state.justDoneDetail {
                 let t = IslandReplyTarget.forRecent(jd, isJustDoneBanner: true)
-                return t.draftKey == k ? t : nil
+                return t.draftKey == k ? (t, true) : nil
             }
             guard let rid = ui.expandedRecentId, let r = model.state.recent.first(where: { $0.id == rid }) else { return nil }
             let t = IslandReplyTarget.forRecent(r, isJustDoneBanner: false)
-            return t.draftKey == k ? t : nil
+            return t.draftKey == k ? (t, true) : nil
         case .decision, .dispatch:
+            if ui.home, let rid = ui.expandedRecentId, let r = model.state.recent.first(where: { $0.id == rid }) {
+                let t = IslandReplyTarget.forRecent(r, isJustDoneBanner: false)
+                return t.draftKey == k ? (t, true) : nil
+            }
             return nil
         }
     }

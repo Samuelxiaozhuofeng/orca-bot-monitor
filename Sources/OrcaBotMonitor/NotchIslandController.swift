@@ -48,6 +48,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     private var collapseTask: Task<Void, Never>?
     var loadTask: Task<Void, Never>?
     var recentLoadTask: Task<Void, Never>?
+    var recentLoadKey: String?
     var replyTasks: [String: Task<Void, Never>] = [:]
     var keyMonitor: Any?
     private var outboxSink: AnyCancellable?
@@ -168,10 +169,9 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         }
         let nextWidth = targetSize().width
         if ui.contentWidth != nextWidth { ui.contentWidth = nextWidth }
-        loadExpandedContentIfNeeded()
+        loadExpandedContentIfNeeded(retryFailedRecent: false)
         if !isShown { show() } else { place(duration: duration) }
     }
-
     /// 这一页拍板要不要扣住：输入框开着，或它的回答正在倒数 / 发送 / 刚发出（「已发给…」还在显示）。
     func isHolding(_ id: String) -> Bool {
         if ui.inputOpen && ui.decisionResolved.page?.id == id { return true }
@@ -274,7 +274,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         syncWatchingBusy()
         let nextWidth = targetSize().width
         if ui.contentWidth != nextWidth { ui.contentWidth = nextWidth }
-        loadExpandedContentIfNeeded()
+        loadExpandedContentIfNeeded(retryFailedRecent: true)
         // 先在布局周期之外把新内容量一遍（视图把高度报回 contentHeightChanged），再一次性设好窗口尺寸。
         if isShown { host?.layoutSubtreeIfNeeded() }
         pendingDuration = on ? 0.22 : 0.18
