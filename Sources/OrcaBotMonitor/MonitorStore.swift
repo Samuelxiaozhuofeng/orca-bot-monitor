@@ -140,13 +140,13 @@ final class MonitorStore: ObservableObject {
     let island: NotchIslandHub
     let alertSounds: AlertSoundController
     let hotKeys: HotKeySettings
+    let dropSupport: MonitorDropSupport
     private(set) var recorder: HotKeyRecorderController!
 
-    init(autoStart: Bool = true, defaults: UserDefaults = .standard,
-         smartClassifier: (any SmartFilterClassifying)? = nil,
-         secretStore: (any SecretStoring)? = nil, messageReader: FullMessageReader? = nil) {
-        self.autoStart = autoStart
-        self.defaults = defaults
+    init(autoStart: Bool = true, defaults: UserDefaults = .standard, smartClassifier: (any SmartFilterClassifying)? = nil,
+         secretStore: (any SecretStoring)? = nil, messageReader: FullMessageReader? = nil, dropSupport: MonitorDropSupport? = nil) {
+        self.autoStart = autoStart; self.defaults = defaults
+        self.dropSupport = dropSupport ?? MonitorDropSupport(autoStart: autoStart)
         // 调试普通窗口（含不上屏截图 `--debug-shot`）从一开始就视为面板可见。
         isPanelVisible = autoStart && CommandLine.arguments.contains("--debug-window")
         // 摆假数据截图或单测时绝不真发消息，也不碰真实 Orca 读全文和真实钥匙串。
@@ -444,7 +444,7 @@ final class MonitorStore: ObservableObject {
     }
 
     /// 调试用的假数据状态下，不读也不写真实的归档记录。
-    private static var isDebugState: Bool { CommandLine.arguments.contains { $0.hasPrefix("--debug-state=") } }
+    static var isDebugState: Bool { CommandLine.arguments.contains { $0.hasPrefix("--debug-state=") } }
 
     /// 调试：启动参数 `--debug-click=<bot 名>` 时，数据到齐后模拟点一下面板里这个 bot 的第一条，走和点击完全相同的跳转。
     private var debugClicked = false

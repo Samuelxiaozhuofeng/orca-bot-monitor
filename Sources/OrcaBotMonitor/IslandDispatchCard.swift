@@ -18,10 +18,19 @@ extension Theme {
 struct IslandDispatchCard: View {
     @ObservedObject var model: QuickDispatchModel
     var status: IslandDispatchPhase? = nil
-    /// 倒数中显示的那句话（按回车那一刻定死的正文）。
+    /// 倒数中显示的那句话（按回车那一刻定死的原始输入文字）。
     var pendingText: String? = nil
-    /// 空闲主页卡里用：不显示底部「键位提示 + 打开 Orca」一行。
+    var pendingAttachmentsCount: Int = 0
+    var pendingBotName: String? = nil
+    /// 派活卡当前挂载的本机附件（输入框正上方）。
+    var attachments: [DispatchAttachment] = []
+    /// 当前选中的机器人从最新列表消失时的提示名。
+    var missingBotName: String? = nil
+    /// 截屏或附件落盘失败时的提示。
+    var dropError: String? = nil
+    /// 空闲主页卡里用：不显示底部「键位提示 + 打开 Orca」一行（外接屏或带附件时照常显示）。
     var compact = false
+    var isExternal = false
     var isFocused = false
     var focusToken = 0
     var undoDelay: TimeInterval = 3
@@ -33,8 +42,20 @@ struct IslandDispatchCard: View {
     var onRetry: () -> Void = {}
     var onEdited: () -> Void = {}
     var onOpen: (JumpTarget) -> Void = { _ in }
+    var onRemoveAttachment: (DispatchAttachment) -> Void = { _ in }
+    var onPreviewAttachment: (Int) -> Void = { _ in }
+    var onSwitchLocalBot: () -> Void = {}
+    var onCapture: () -> Void = {}
+    var onPickFiles: () -> Void = {}
+    var onBotChanged: () -> Void = {}
 
     @State private var listHeight: CGFloat = 0
+
+    private var vpsBlocked: Bool { Self.isVPSBlocked(bot: model.current, attachments: attachments) }
+    private var canSend: Bool {
+        guard model.current != nil, missingBotName == nil, !vpsBlocked else { return false }
+        return !attachments.isEmpty || !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -44,6 +65,27 @@ struct IslandDispatchCard: View {
             case .destination: dropdown(selection: "d\(model.destinationIndex)") { destinationRows }.padding(.bottom, 7)
             case nil:
                 if let p = collapsedPreview { previewLines(p).padding(.horizontal, 2).padding(.bottom, 7) }
+            }
+            if !attachments.isEmpty {
+                IslandAttachmentStrip(
+                    attachments: attachments,
+                    dimmed: vpsBlocked,
+                    onRemove: onRemoveAttachment,
+                    onPreview: onPreviewAttachment,
+                    onCapture: onCapture,
+                    onPickFiles: onPickFiles
+                )
+                .padding(.bottom, 7)
+            }
+            if vpsBlocked {
+                IslandVPSAttachmentWarning(onSwitchLocal: onSwitchLocalBot)
+                    .padding(.bottom, 7)
+            }
+            if let missing = missingBotName {
+                missingBotBar(missing).padding(.bottom, 7)
+            }
+            if let dropError {
+                dropErrorBar(dropError).padding(.bottom, 7)
             }
             switch Self.shown(status, modelSending: model.isSending) {
             case .counting(let until)?: countingBar(until)
@@ -58,11 +100,12 @@ struct IslandDispatchCard: View {
                 composer
             case nil:
                 composer
-                if let n = Self.note(model) { noteRow(n) }
+                if !vpsBlocked && missingBotName == nil, let n = Self.note(model) { noteRow(n) }
             }
-            if !compact { footer.padding(.top, 6) }
+            if !compact || isExternal || !attachments.isEmpty { footer.padding(.top, 6) }
         }
         .onChange(of: model.text) { model.edited(); onEdited() }
+        .onChange(of: model.selected) { onBotChanged() }
     }
 
     /// 岛自己没有在途的派活、但共享模型正在发（小窗刚发出还没回执）：也显示「发送中」，不给可点的发送。
@@ -141,14 +184,18 @@ struct IslandDispatchCard: View {
     }
 
     private var botRows: some View {
-        ForEach(Array(model.bots.enumerated()), id: \.element.id) { i, bot in
+        let hasAtt = !attachments.isEmpty
+        return ForEach(Array(model.bots.enumerated()), id: \.element.id) { i, bot in
             option(on: i == model.selected, action: { model.select(i) }) {
                 HStack(spacing: 6) {
                     Self.dot(bot)
                     Text(bot.name).lineLimit(1)
                     if bot.host.isRemote { IslandVPSBadge() }
                     Spacer(minLength: 6)
-                    Text(bot.isBusy ? "正在干活" : "空闲").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                    let blocked = hasAtt && bot.host.isRemote
+                    Text(Self.botRowTrailingText(bot, hasAttachments: hasAtt))
+                        .font(.system(size: 11))
+                        .foregroundStyle(blocked ? Theme.islandAmberInk : Theme.ink3)
                 }
             }
             .id("b\(i)")
@@ -196,9 +243,9 @@ struct IslandDispatchCard: View {
         .font(.system(size: 11)).foregroundStyle(Theme.ink2)
     }
 
-    /// 列表收起时、选中的是主对话 / 已有对话：在选择行下面直接给两行短预览（＋新对话没有）。
+    /// 列表收起时、无附件且选中的是主对话 / 已有对话：在选择行下面直接给两行短预览（＋新对话与带附件时收起让位）。
     private var collapsedPreview: ChatPreview? {
-        guard model.destination != .newChat, status == nil else { return nil }
+        guard attachments.isEmpty, model.destination != .newChat, status == nil else { return nil }
         return model.chats?.chat(for: model.destination)?.preview
     }
 
@@ -206,15 +253,28 @@ struct IslandDispatchCard: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            IslandReplyEditor(
-                text: $model.text,
-                placeholder: Self.placeholder(bot: model.current, destination: model.destination),
-                shouldFocus: isFocused,
-                focusToken: focusToken,
-                onRequestFocus: onRequestFocus
-            )
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 9).padding(.vertical, 2)
+            HStack(alignment: .bottom, spacing: 4) {
+                IslandReplyEditor(
+                    text: $model.text,
+                    placeholder: Self.placeholder(bot: model.current, destination: model.destination,
+                                                  hasAttachments: !attachments.isEmpty),
+                    shouldFocus: isFocused,
+                    focusToken: focusToken,
+                    onRequestFocus: onRequestFocus
+                )
+                .frame(maxWidth: .infinity)
+                Button(action: onCapture) {
+                    Image(systemName: "camera.viewfinder")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.ink3)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressDimStyle())
+                .padding(.bottom, 2)
+                .help("框选截屏丢进来（⌃⇧A）")
+            }
+            .padding(.leading, 9).padding(.trailing, 5).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.islandInputFill))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .strokeBorder(isFocused ? Theme.brand : Theme.islandButtonStroke, lineWidth: 1))
@@ -222,8 +282,35 @@ struct IslandDispatchCard: View {
                 .strokeBorder(isFocused ? Theme.islandInputFocusRing : .clear, lineWidth: 2).padding(-1))
             Button("发送") { onSubmit(false) }
                 .buttonStyle(IslandSendButtonStyle())
-                .disabled(model.current == nil || model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!canSend)
         }
+    }
+
+    private func missingBotBar(_ name: String) -> some View {
+        HStack(spacing: 8) {
+            Text("「\(name)」已不在列表里，草稿和附件已保留；请换一个机器人再发")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Theme.islandAmberInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button("选机器人") { model.toggleMenu(.bot) }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 8).padding(.vertical, 3.5)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.islandInputFill))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.islandAmberStroke, lineWidth: 1))
+                .buttonStyle(PressDimStyle())
+                .fixedSize()
+        }
+        .modifier(DispatchBar(fill: Theme.islandAmberFill, stroke: Theme.islandAmberStroke))
+    }
+
+    private func dropErrorBar(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 11.5))
+            .foregroundStyle(Theme.rust)
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(DispatchBar(fill: Theme.islandErrorFill, stroke: Theme.rustStroke))
     }
 
     private func noteRow(_ n: (text: String, busy: Bool)) -> some View {
@@ -236,12 +323,18 @@ struct IslandDispatchCard: View {
     }
 
     private func countingBar(_ until: Date) -> some View {
-        TimelineView(.periodic(from: until.addingTimeInterval(-undoDelay), by: 1)) { ctx in
+        let summary = Self.countingSummary(rawText: pendingText ?? model.text,
+                                           attachmentsCount: pendingAttachmentsCount,
+                                           botName: pendingBotName ?? model.current?.name)
+        return TimelineView(.periodic(from: until.addingTimeInterval(-undoDelay), by: 1)) { ctx in
             let left = max(1, Int(ceil(until.timeIntervalSince(ctx.date))))
-            HStack(spacing: 10) {
-                Text("已写「\(Summary.oneLine(pendingText ?? model.text, max: 18))」· \(left) 秒后发出")
-                    .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
+            HStack(spacing: 4) {
+                Text(summary)
+                    .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.tail)
+                Text("· \(left) 秒后发出")
+                    .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(Theme.ink).fixedSize()
                 Spacer(minLength: 4)
                 Button("撤销", action: onUndo).buttonStyle(IslandOutlineButton(tint: Theme.rust))
             }
@@ -287,7 +380,7 @@ struct IslandDispatchCard: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Text("Tab 换机器人 · ↑↓ 换对话 · Esc 收起").font(.system(size: 11)).foregroundStyle(Theme.ink3).lineLimit(1)
+            Text(Self.footerHint(isExternal: isExternal)).font(.system(size: 11)).foregroundStyle(Theme.ink3).lineLimit(1)
             Spacer(minLength: 0)
             Button("打开 Orca ↗") { onOpen(model.current?.jump ?? .appOnly) }.buttonStyle(IslandTextButton(primary: true))
         }
@@ -318,10 +411,38 @@ struct IslandDispatchCard: View {
         }
     }
 
-    static func placeholder(bot: BotStatus?, destination: DispatchDestination) -> String {
+    static func placeholder(bot: BotStatus?, destination: DispatchDestination, hasAttachments: Bool = false) -> String {
         guard let bot else { return "现在没有可以派活的机器人" }
+        if hasAttachments { return "补充一句话（可选，直接回车也能发）…" }
         if destination == .newChat { return "给 \(bot.name) 开新对话派活（←→ 换人，↑↓ 换对话）" }
         return "发到 \(bot.name) · \(title(destination))…"
+    }
+
+    static func isVPSBlocked(bot: BotStatus?, attachments: [DispatchAttachment]) -> Bool {
+        !attachments.isEmpty && bot?.host.isRemote == true
+    }
+
+    static func botRowTrailingText(_ bot: BotStatus, hasAttachments: Bool) -> String {
+        if hasAttachments && bot.host.isRemote { return "无法收本机图" }
+        return bot.isBusy ? "正在干活" : "空闲"
+    }
+
+    static func footerHint(isExternal: Bool) -> String {
+        isExternal
+            ? "外接屏用 ⌃⇧A 截屏丢进来 · Tab 换人 · Esc 收起"
+            : "⌃⇧A 截屏丢进来 · Tab 换人 · Esc 收起"
+    }
+
+    static func countingSummary(rawText: String, attachmentsCount: Int, botName: String?) -> String {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if attachmentsCount <= 0 {
+            return "已写「\(Summary.oneLine(trimmed, max: 18))」"
+        }
+        if trimmed.isEmpty {
+            if let botName, !botName.isEmpty { return "发给 \(botName)（附 \(attachmentsCount) 项）" }
+            return "已附 \(attachmentsCount) 项"
+        }
+        return "已写「\(Summary.oneLine(trimmed, max: 10))」+ \(attachmentsCount) 附件"
     }
 
     /// 输入框下面那行提示：主对话在忙会排队（绿点）> 新对话说明 > VPS 限制。

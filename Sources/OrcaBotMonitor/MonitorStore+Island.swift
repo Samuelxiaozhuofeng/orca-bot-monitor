@@ -2,29 +2,66 @@ import Foundation
 import AppKit
 import OrcaMonitorCore
 
+/// 截屏全局快捷键与自管附件目录的依赖容器（集中收纳，不撑大 `MonitorStore.swift`）。
+@MainActor
+final class MonitorDropSupport {
+    let attachmentStore: DropAttachmentStore
+    let captureHotKey: CaptureHotKeyController
+
+    init(autoStart: Bool, attachmentStore: DropAttachmentStore = DropAttachmentStore(),
+         captureHotKeyRegistrar: ((HotKeyCombo) -> Bool)? = nil,
+         captureHotKeyUnregistrar: (() -> Void)? = nil) {
+        self.attachmentStore = attachmentStore
+        self.captureHotKey = (autoStart && captureHotKeyRegistrar == nil)
+            ? CaptureHotKeyController()
+            : CaptureHotKeyController(registrar: captureHotKeyRegistrar ?? { _ in true },
+                                      unregistrar: captureHotKeyUnregistrar ?? {})
+    }
+}
+
 /// 刘海动态岛的接线：和菜单栏同一时机算一份轻量状态，不走面板推送，不碰 `objectWillChange`（面板关着不发布）。
 /// 不新增任何 orca 调用种类、不新增后台定时读取；岛窗口不算「窗口开着」，不改变读取节奏。
 extension MonitorStore {
+    var captureHotKey: CaptureHotKeyController { dropSupport.captureHotKey }
+    var attachmentStore: DropAttachmentStore { dropSupport.attachmentStore }
     /// 齿轮里的「显示刘海动态岛」（默认开，记住选择）。
     var showNotchIsland: Bool {
         get { island.enabled }
         set {
             guard newValue != island.enabled else { return }
             objectWillChange.send()
-            // 两个派活界面不能同时开：打开刘海模式时先收掉快速派活小窗（关掉时岛整个拆掉）。
+            // 两个派活界面不能同时开：打开刘海模式时先收掉快速派活小窗（关掉时岛整个拆掉，截屏快捷键一并注销）。
             if newValue { quick.close(reason: "改用刘海动态岛") }
             island.setEnabled(newValue)
             if !newValue { schedule() }
+            captureHotKey.setActive(newValue)
         }
     }
 
+    /// 截屏丢给虎鲸（全局快捷键 ⌃⇧A 触发；刘海开关关着时直接忽略）。
+    func triggerIslandScreenCapture() {
+        guard let c = islandEntry else { return }
+        c.triggerScreenCapture()
+    }
+
     func setUpIsland(start: Bool) {
+        DropAttachmentStore.log = { AppLog.info($0) }
+        captureHotKey.setOnPress { [weak self] in self?.triggerIslandScreenCapture() }
+        captureHotKey.setActive(island.enabled)
+        if start && !Self.isDebugState {
+            let store = self.attachmentStore
+            Task.detached(priority: .utility) {
+                let removed = store.cleanupExpired(olderThan: DropAttachmentStore.retentionDays)
+                if removed > 0 { AppLog.info("清理了 \(removed) 个超过 7 天的过期附件") }
+            }
+        }
         island.onNeedSync = { [weak self] in self?.syncIsland() }
         island.makeController = { [weak self] in
             let c = NotchIslandController(model: self?.island.model ?? NotchIslandModel(),
                                           replies: self?.replies ?? ReplyCenter(),
                                           reader: self?.preview.reader ?? FullMessageReader(),
                                           dispatcher: self?.dispatcher, quickModel: self?.quick.model)
+            if let store = self?.attachmentStore { c.attachmentStore = store }
             c.actions = IslandActions(
                 jump: { [weak self] in self?.jump($0) },
                 markRead: { [weak self] in self?.markUnreadRead($0) },

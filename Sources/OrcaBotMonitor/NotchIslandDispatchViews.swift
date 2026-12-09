@@ -12,8 +12,14 @@ struct IslandDispatchPane: View {
         IslandDispatchCard(
             model: state.model,
             status: state.send?.phase,
-            pendingText: state.send?.request?.text,
+            pendingText: state.send?.request?.rawText ?? state.send?.request?.text,
+            pendingAttachmentsCount: state.send?.request?.attachments.count ?? 0,
+            pendingBotName: state.send?.request?.bot.name,
+            attachments: state.attachments,
+            missingBotName: state.missingBotName,
+            dropError: state.dropError,
             compact: compact,
+            isExternal: ui.isExternal,
             isFocused: ui.focusedDraftKey == IslandDispatchState.draftKey,
             focusToken: ui.focusToken,
             undoDelay: act.replyUndoDelay,
@@ -22,7 +28,13 @@ struct IslandDispatchPane: View {
             onUndo: { act.undoDispatch() },
             onRetry: { act.retryDispatch() },
             onEdited: { act.dispatchEdited() },
-            onOpen: { act.open($0) }
+            onOpen: { act.open($0) },
+            onRemoveAttachment: { act.removeAttachment($0) },
+            onPreviewAttachment: { act.previewAttachment(at: $0) },
+            onSwitchLocalBot: { act.switchToLocalBot() },
+            onCapture: { act.triggerScreenCapture() },
+            onPickFiles: { act.pickAttachmentFiles() },
+            onBotChanged: { act.dispatchSelectionChanged() }
         )
     }
 }

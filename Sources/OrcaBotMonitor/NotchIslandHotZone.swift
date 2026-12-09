@@ -22,11 +22,18 @@ final class NotchIslandHotZone {
 
     /// 停够时间（或在热区里点了一下）时回调；每次进入最多一次，离开再进来才会有下一次。
     var onSummon: (() -> Void)?
+    /// 刘海屏拖放回调（仅在刘海屏启用；热区窗口尺寸不变，绝不放大吃掉菜单栏点击）。
+    var onDragEntered: ((NSPasteboard) -> Bool)?
+    var onDragUpdated: ((NSPasteboard) -> Bool)?
+    var onDragExited: (() -> Void)?
+    var onDragEnded: (() -> Void)?
+    var onPerformDrop: ((NSPasteboard) -> Bool)?
     var dwell: TimeInterval = NotchIslandHotZone.defaultDwell
     /// 调试 / 测试用：指定屏幕参数，不读真实 NSScreen。
     var screenOverride: IslandGeometry.Screen?
 
     private(set) var isRunning = false
+    private(set) var dropEnabled = false
     private(set) var panel: NotchIslandHotZonePanel?
     /// 当前热区在屏幕上的位置（屏幕坐标，左下角原点）。
     private(set) var frame: CGRect = .zero
@@ -105,6 +112,11 @@ final class NotchIslandHotZone {
         panel?.setFrame(frame, display: false)
     }
 
+    func setDropEnabled(_ enabled: Bool) {
+        dropEnabled = enabled
+        (panel?.contentView as? NotchIslandHotZoneView)?.setDropEnabled(enabled)
+    }
+
     // MARK: - 鼠标（由窗口的 NSTrackingArea 派发；测试直接调用）
 
     func pointerEntered() {
@@ -168,6 +180,7 @@ final class NotchIslandHotZone {
         let v = NotchIslandHotZoneView(frame: NSRect(origin: .zero, size: Self.externalSize))
         v.autoresizingMask = [.width, .height]
         v.zone = self
+        v.setDropEnabled(dropEnabled)
         p.contentView = v
         return p
     }
@@ -179,14 +192,25 @@ final class NotchIslandHotZonePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// 热区内容：什么都不画，只挂一块跟着尺寸走的 NSTrackingArea。
+/// 热区内容：什么都不画，只挂一块跟着尺寸走的 NSTrackingArea，并在刘海屏启用拖放接收。
 final class NotchIslandHotZoneView: NSView {
     weak var zone: NotchIslandHotZone?
     private var area: NSTrackingArea?
+    private(set) var dropEnabled = false
 
     override var isOpaque: Bool { false }
     override func draw(_ dirtyRect: NSRect) {}
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func setDropEnabled(_ enabled: Bool) {
+        guard dropEnabled != enabled else { return }
+        dropEnabled = enabled
+        if enabled {
+            registerForDraggedTypes(IslandDropPasteboard.acceptedTypes)
+        } else {
+            unregisterDraggedTypes()
+        }
+    }
 
     override func updateTrackingAreas() {
         if let area { removeTrackingArea(area) }
@@ -209,5 +233,30 @@ final class NotchIslandHotZoneView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         zone?.clicked()
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard dropEnabled, zone?.onDragEntered?(sender.draggingPasteboard) == true else { return [] }
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard dropEnabled, (zone?.onDragUpdated ?? zone?.onDragEntered)?(sender.draggingPasteboard) == true else { return [] }
+        return .copy
+    }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        guard dropEnabled else { return }
+        zone?.onDragExited?()
+    }
+
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        guard dropEnabled else { return }
+        zone?.onDragEnded?()
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard dropEnabled else { return false }
+        return zone?.onPerformDrop?(sender.draggingPasteboard) ?? false
     }
 }

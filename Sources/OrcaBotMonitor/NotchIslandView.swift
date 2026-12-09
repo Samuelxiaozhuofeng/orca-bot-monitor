@@ -50,15 +50,21 @@ struct NotchIslandRoot: View {
 
     var body: some View {
         let st = model.state
-        let visualMode: NotchIsland.Mode = ui.expanded ? expandedVisualMode(ui.activeTab) : ui.mode
-        let shape = IslandShape(external: ui.isExternal, expanded: ui.expanded, banner: ui.mode == .decision && !ui.expanded)
+        let isDrop = ui.dropPreview != nil
+        let visualMode: NotchIsland.Mode = isDrop ? .busy : (ui.expanded ? expandedVisualMode(ui.activeTab) : ui.mode)
+        let shape = IslandShape(external: ui.isExternal, expanded: ui.expanded || isDrop,
+                                banner: !isDrop && ui.mode == .decision && !ui.expanded)
         ZStack(alignment: .top) {
             shape.fill(bodyFill(visualMode))
             shape.strokeBorder(edge(visualMode), lineWidth: 1)
             VStack(spacing: 0) {
                 IslandWings(state: st, ui: ui)
-                if ui.mode == .decision && !ui.expanded, let p = ui.decisionResolved.page { IslandBanner(text: p.questionText) }
-                if ui.expanded { expandedBody(st) }
+                if let drop = ui.dropPreview {
+                    IslandDropZoneView(preview: drop, targetBotName: dispatch.model.current?.name)
+                } else {
+                    if ui.mode == .decision && !ui.expanded, let p = ui.decisionResolved.page { IslandBanner(text: p.questionText) }
+                    if ui.expanded { expandedBody(st) }
+                }
             }
             .frame(width: max(1, ui.contentWidth))
             .fixedSize(horizontal: false, vertical: true)
@@ -143,7 +149,7 @@ struct NotchIslandRoot: View {
         switch m {
         case .decision: return Theme.islandUrgentEdge
         case .unread: return Theme.islandUnreadEdge
-        default: return ui.isExternal || ui.expanded ? Theme.islandCapsuleEdge : .clear
+        default: return ui.isExternal || ui.expanded || ui.dropPreview != nil ? Theme.islandCapsuleEdge : .clear
         }
     }
 }
@@ -201,7 +207,7 @@ struct IslandWings: View {
                     HStack(spacing: 6) { right }
                 }
                 .padding(.horizontal, IslandGeometry.externalPadding)
-            } else if ui.expanded {
+            } else if ui.expanded || ui.dropPreview != nil {
                 HStack(spacing: 0) {
                     HStack(spacing: 6) { left(layout.flock) }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -228,7 +234,15 @@ struct IslandWings: View {
     }
 
     @ViewBuilder private func left(_ flock: IslandBusyFlock) -> some View {
-        if ui.expanded {
+        if ui.dropPreview != nil {
+            if !state.busy.isEmpty {
+                dot(Theme.islandGreen)
+                title("\(state.busy.count) 在忙")
+            } else {
+                IslandOrca()
+                title("Orca 助手")
+            }
+        } else if ui.expanded {
             IslandOrca()
             switch ui.activeTab {
             case .decision:
@@ -268,7 +282,9 @@ struct IslandWings: View {
     }
 
     @ViewBuilder private var right: some View {
-        if ui.expanded {
+        if ui.dropPreview != nil {
+            sub("丢给虎鲸")
+        } else if ui.expanded {
             if ui.hasKeyboard {
                 Text("键盘已接管 · Esc 收起")
                     .font(.system(size: 10)).foregroundStyle(Theme.islandInk2)

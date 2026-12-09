@@ -6,6 +6,9 @@ import OrcaMonitorCore
 /// - `dispatch-existing`：派活发到已有对话（两行预览）；`dispatch-dropdown`：对话下拉展开
 /// - `home`：空闲主页卡；`home-reply`：主页卡里点开一条刚忙完的回复框
 /// - `reply-entry`：模拟面板浮卡点「回复」进岛（未读页、输入框聚焦）
+/// - `drop-zone`：刘海屏拖拽悬停大接收区；`drop-multi`：派活卡带图片 + 文件混排附件条
+/// - `drop-vps`：选中 VPS 机器人带附件的琥珀提示态；`drop-vps-dropdown`：带附件时机器人下拉（VPS 行尾「无法收本机图」）
+/// - `drop-external`：外接屏胶囊带截图的派活卡（配 `--debug-island-screen=external`）；`drop-counting`：带附件的 3 秒倒数条
 /// 假数据、假发送器：截图过程绝不会发出任何东西（倒数设成 10 分钟，到不了点）。
 extension AppDelegate {
     @MainActor
@@ -51,6 +54,47 @@ extension AppDelegate {
             guard let a = store.island.model.state.unreadPages.first?.attention else { return }
             let pre = QuickDispatchPreselect(host: a.host, botName: a.botName, sessionId: a.replySessionId, fallbackTitle: "未读对话")
             c.openReply(a, loadedText: "新版本已通过全部检查，打包脚本和省电守卫测试全部绿灯。\n\n要我顺手把外接屏深色截图也补上吗？", fallback: pre)
+        case "drop-zone":
+            store.debugFreeze(hosts: DispatchFixtures.withHomes(IslandFixtures.hosts("tabs-unread")), loaded: true)
+            store.syncIsland()
+            c.loadDispatch()
+            c.ui.dropPreview = IslandDropPreview(kind: .images(1))
+            c.render(duration: 0)
+            c.schedulePlace()
+        case "drop-multi", "drop-vps", "drop-vps-dropdown", "drop-external", "drop-counting":
+            store.debugFreeze(hosts: DispatchFixtures.withHomes(IslandFixtures.hosts("tabs-unread")), loaded: true)
+            store.syncIsland()
+            let sampleAttachments = DispatchFixtures.sampleAttachments(for: pose)
+            c.dispatchState.attachments = sampleAttachments
+            c.summonDispatch(takeKeyboard: true)
+            Task { @MainActor in
+                for _ in 0..<50 where m.chats == nil { try? await Task.sleep(nanoseconds: 10_000_000) }
+                switch pose {
+                case "drop-multi":
+                    m.text = ""
+                case "drop-external":
+                    m.text = "这个弹窗圆角偏小，顺手调成 12px"
+                case "drop-vps", "drop-vps-dropdown":
+                    if let vpsIdx = m.bots.firstIndex(where: { $0.host.isRemote }) { m.select(vpsIdx) }
+                    m.text = "帮我看看这个界面哪里不对"
+                    if pose == "drop-vps-dropdown" {
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        m.toggleMenu(.bot)
+                    }
+                case "drop-counting":
+                    m.text = "这个弹窗圆角偏小，顺手调成 12px"
+                    c.replyUndoDelay = 3
+                    if let bot = m.current {
+                        let composed = DropMessageFormatter.composeMessage(text: m.text, attachments: sampleAttachments)
+                        let req = IslandDispatchRequest(bot: bot, destination: m.destination, helper: .itself,
+                                                        text: composed, rawText: m.text, attachments: sampleAttachments,
+                                                        homeChatId: m.chats?.homeId)
+                        c.dispatchState.send = IslandDispatchSend(request: req, phase: .counting(until: Date().addingTimeInterval(3.8)))
+                    }
+                default: break
+                }
+                c.schedulePlace()
+            }
         default: break
         }
     }
@@ -129,5 +173,61 @@ enum DispatchFixtures {
             ChatSummary(id: "\(bot.name)-2", title: "周末读书清单", lastActivity: now.addingTimeInterval(-7200),
                         lastAsked: "挑三本适合周末读的书", lastSaid: "挑了三本，都在两百页以内。"),
         ])
+    }
+
+    /// 调试截图用的临时示例附件（全存在系统临时目录，绝不碰本机真实附件目录）。
+    @MainActor
+    static func sampleAttachments(for pose: String) -> [DispatchAttachment] {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("orca-debug-drop-shots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let img1 = writeSampleCardPNG(to: dir.appendingPathComponent("shot-light.png"), dark: false)
+        let img2 = writeSampleCardPNG(to: dir.appendingPathComponent("shot-dark.png"), dark: true)
+        let logFile = dir.appendingPathComponent("crash.log")
+        let logText = String(repeating: "[INFO] Orca bot monitor debug sample log line\n", count: 400)
+        try? logText.write(to: logFile, atomically: true, encoding: .utf8)
+
+        let a1 = DispatchAttachment(path: img1.path, kind: .image, displayName: "截图 1.png", fileSize: 42_100, isManaged: true)
+        let a2 = DispatchAttachment(path: img2.path, kind: .image, displayName: "深色态.png", fileSize: 38_900, isManaged: true)
+        let f1 = DispatchAttachment(path: logFile.path, kind: .file, displayName: "crash.log", fileSize: 18_432, isManaged: false)
+        switch pose {
+        case "drop-multi": return [a1, a2, f1]
+        case "drop-vps", "drop-vps-dropdown": return [a1, a2]
+        default: return [a1]
+        }
+    }
+
+    @MainActor
+    private static func writeSampleCardPNG(to url: URL, dark: Bool) -> URL {
+        let size = NSSize(width: 176, height: 176)
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        (dark ? NSColor(srgbRed: 0.11, green: 0.14, blue: 0.18, alpha: 1)
+              : NSColor(srgbRed: 0.90, green: 0.93, blue: 0.94, alpha: 1)).setFill()
+        NSBezierPath(rect: NSRect(origin: .zero, size: size)).fill()
+        // 顶部小黑岛
+        NSColor.black.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 24, y: 84, width: 128, height: 78), xRadius: 14, yRadius: 14).fill()
+        // 内卡
+        (dark ? NSColor(srgbRed: 0.17, green: 0.20, blue: 0.24, alpha: 1)
+              : NSColor(srgbRed: 0.97, green: 0.96, blue: 0.94, alpha: 1)).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 32, y: 92, width: 112, height: 54), xRadius: 9, yRadius: 9).fill()
+        // 深青主按钮
+        NSColor(srgbRed: 0.13, green: 0.31, blue: 0.36, alpha: 1).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 42, y: 126, width: 52, height: 10), xRadius: 5, yRadius: 5).fill()
+        // 绿色点缀条
+        NSColor(srgbRed: 0.20, green: 0.56, blue: 0.40, alpha: 0.85).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 42, y: 102, width: 88, height: 14), xRadius: 5, yRadius: 5).fill()
+        // 底部卡片块
+        (dark ? NSColor(srgbRed: 0.16, green: 0.19, blue: 0.23, alpha: 0.9)
+              : NSColor.white.withAlphaComponent(0.88)).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 20, y: 20, width: 136, height: 48), xRadius: 10, yRadius: 10).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        if let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: url, options: .atomic)
+        }
+        return url
     }
 }

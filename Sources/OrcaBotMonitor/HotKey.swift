@@ -6,8 +6,10 @@ struct HotKeyCombo: Equatable, Codable {
     var keyCode: UInt32
     var modifiers: UInt32
 
-    /// 默认 ⌥ 空格。
+    /// 默认快速派活：⌥ 空格。
     static let standard = HotKeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey))
+    /// 固定截屏丢给虎鲸：⌃⇧ A。
+    static let capture = HotKeyCombo(keyCode: UInt32(kVK_ANSI_A), modifiers: UInt32(controlKey | shiftKey))
 
     /// 面板和设置里显示的样子，如「⌥ 空格」「⌃⌘ K」。
     var display: String {
@@ -64,40 +66,113 @@ struct HotKeyCombo: Equatable, Codable {
     }()
 }
 
-/// 全局快捷键（系统自带的 Carbon 热键，不需要辅助功能权限，也不引入第三方）。同一时刻只注册一个。
+/// 多热键按 ID 分发路由器（纯 Swift，方便单测直接验证多个热键互不串台与独立注销）。
+final class HotKeyRouter {
+    private let lock = NSLock()
+    private var nextId: UInt32 = 1
+    private var handlers: [UInt32: () -> Void] = [:]
+
+    func allocateId() -> UInt32 {
+        lock.lock(); defer { lock.unlock() }
+        let id = nextId
+        nextId &+= 1
+        if nextId == 0 { nextId = 1 }
+        return id
+    }
+
+    func setHandler(id: UInt32, handler: (() -> Void)?) {
+        lock.lock(); defer { lock.unlock() }
+        handlers[id] = handler
+    }
+
+    func removeHandler(id: UInt32) {
+        lock.lock(); defer { lock.unlock() }
+        handlers.removeValue(forKey: id)
+    }
+
+    /// 触发指定 ID 的回调；返回 true 表示命中了已注册的热键。
+    @discardableResult
+    func dispatch(id: UInt32) -> Bool {
+        lock.lock()
+        let fn = handlers[id]
+        lock.unlock()
+        guard let fn else { return false }
+        fn()
+        return true
+    }
+
+    var activeIds: Set<UInt32> {
+        lock.lock(); defer { lock.unlock() }
+        return Set(handlers.keys)
+    }
+}
+
+/// 全局快捷键（系统自带的 Carbon 热键，不需要辅助功能权限，也不引入第三方）。
+/// 全应用只装一个 Carbon 事件处理器，严格按 `EventHotKeyID.id` 分发，多个热键（如 ⌥空格 与 ⌃⇧A）互不串台、各自独立注册与注销。
 final class GlobalHotKey {
+    static let signature: OSType = 0x4F52_4341 // 'ORCA'
+    private static let router = HotKeyRouter()
+    private static let handlerLock = NSLock()
+    private static var handlerInstalled = false
+
+    let id: UInt32
     private var ref: EventHotKeyRef?
-    private var handlerInstalled = false
-    var onPress: (() -> Void)?
+    var onPress: (() -> Void)? {
+        didSet {
+            if ref != nil { Self.router.setHandler(id: id, handler: onPress) }
+        }
+    }
+
+    init(id: UInt32? = nil) {
+        self.id = id ?? Self.router.allocateId()
+    }
+
+    deinit {
+        unregister()
+    }
 
     /// 注册；被系统或别的 App 占用时返回 false。
     func register(_ combo: HotKeyCombo) -> Bool {
         unregister()
-        installHandlerOnce()
-        let id = EventHotKeyID(signature: OSType(0x4F52_4341), id: 1) // 'ORCA'
+        Self.installHandlerOnce()
+        let hkId = EventHotKeyID(signature: Self.signature, id: id)
         var newRef: EventHotKeyRef?
-        let status = RegisterEventHotKey(combo.keyCode, combo.modifiers, id, GetApplicationEventTarget(), 0, &newRef)
+        let status = RegisterEventHotKey(combo.keyCode, combo.modifiers, hkId, GetApplicationEventTarget(), 0, &newRef)
         guard status == noErr, let newRef else { return false }
         ref = newRef
+        Self.router.setHandler(id: id, handler: onPress)
         return true
     }
 
     func unregister() {
+        Self.router.removeHandler(id: id)
         if let ref { UnregisterEventHotKey(ref) }
         ref = nil
     }
 
-    private func installHandlerOnce() {
+    private static func installHandlerOnce() {
+        handlerLock.lock()
+        defer { handlerLock.unlock() }
         guard !handlerInstalled else { return }
         handlerInstalled = true
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let me = Unmanaged.passUnretained(self).toOpaque()
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, user in
-            guard let user else { return noErr }
-            let hk = Unmanaged<GlobalHotKey>.fromOpaque(user).takeUnretainedValue()
-            DispatchQueue.main.async { hk.onPress?() }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            guard let event else { return noErr }
+            var hkId = EventHotKeyID()
+            let status = GetEventParameter(
+                event,
+                EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID),
+                nil,
+                MemoryLayout<EventHotKeyID>.size,
+                nil,
+                &hkId
+            )
+            guard status == noErr, hkId.signature == GlobalHotKey.signature else { return noErr }
+            let targetId = hkId.id
+            DispatchQueue.main.async { _ = GlobalHotKey.router.dispatch(id: targetId) }
             return noErr
-        }, 1, &spec, me, nil)
+        }, 1, &spec, nil, nil)
     }
 }
 

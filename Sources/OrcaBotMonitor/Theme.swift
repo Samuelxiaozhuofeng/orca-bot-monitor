@@ -81,6 +81,15 @@ enum Theme {
     static let islandKbdPillFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.12, da: 0.12)
     static let islandRowActiveFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.92, da: 0.10)
     static let islandInputFocusRing = Color.dyn(0x204F5C, 0x72C1D6, la: 0.14, da: 0.22)
+    /// 刘海拖放接收区与 VPS 无法收图琥珀提示色（深浅色均清晰可读）。
+    static let islandDropFill = Color.dyn(0x204F5C, 0x204F5C, la: 0.24, da: 0.24)
+    static let islandDropStroke = Color.dyn(0x72C1D6, 0x72C1D6, la: 0.72, da: 0.72)
+    static let islandDropBadgeFill = Color.dyn(0x72C1D6, 0x72C1D6, la: 0.16, da: 0.16)
+    static let islandDropAccent = Color.dyn(0x72C1D6, 0x72C1D6)
+    static let islandThumbDeleteFill = Color.dyn(0x000000, 0x000000, la: 0.68, da: 0.68)
+    static let islandAmberInk = Color.dyn(0x9E6716, 0xE8B154)
+    static let islandAmberFill = Color.dyn(0xB87A24, 0xE8B154, la: 0.12, da: 0.14)
+    static let islandAmberStroke = Color.dyn(0xB87A24, 0xE8B154, la: 0.30, da: 0.32)
     /// 调试截图里垫在岛下面的假菜单栏和假刘海。
     static let nsIslandShotDesk = NSColor.dyn(0xEDE6DE, 0x17222A)
     static let nsIslandShotMenubar = NSColor.dyn(0xFCF5EE, 0x141E26, la: 0.92, da: 0.92)
