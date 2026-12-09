@@ -73,7 +73,7 @@ extension AppDelegate {
         case "countdown":
             c?.setExpanded(true)
             if let label = c?.ui.page?.decision?.options.first?.label { c?.choose(label) }
-        default: break
+        default: Self.dispatchPose(pose, store: store)
         }
     }
 
@@ -230,6 +230,9 @@ extension AppDelegate {
             c.closeInput(); await pause(0.4)
             let released = !c.ui.expanded && !(c.panel?.allowsKey ?? true)
             ok = ok && heldCounting && heldInput && released
+            let phase2 = await Self.verifyDispatch(c, store: store)
+            ok = ok && phase2.ok
+            fputs("VERIFY_DISPATCH \(phase2.log)\n", stderr)
             fputs("VERIFY_ISLAND collapsed=\(Int(collapsed.width))x\(Int(collapsed.height)) cycles=\(log.joined(separator: ",")) "
                   + "heldCounting=\(heldCounting) heldInput=\(heldInput) released=\(released) ok=\(ok)\n", stderr)
             store.island.setEnabled(false)

@@ -46,6 +46,7 @@ struct NotchIslandRoot: View {
     @ObservedObject var ui: IslandUIState
     let replies: ReplyCenter
     let act: IslandViewActions
+    let dispatch: IslandDispatchState
 
     var body: some View {
         let st = model.state
@@ -75,11 +76,18 @@ struct NotchIslandRoot: View {
         case .unread: return .unread
         case .busy: return .busy
         case .recent: return .justDone
+        case .dispatch: return .busy
         }
     }
 
     @ViewBuilder private func expandedBody(_ st: NotchIsland) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if ui.home {
+                // 空闲主页卡：上面派活（不带底部键位行），下面「最近刚忙完」（复用刚忙完页签那套，点一行原地接话）。
+                IslandDispatchPane(state: dispatch, ui: ui, act: act, compact: true)
+                Rectangle().fill(Theme.cardStroke).frame(height: 1).padding(.vertical, 9)
+                IslandRecentCard(state: st, ui: ui, act: act)
+            } else {
             IslandTopTabs(
                 state: st,
                 activeTab: ui.activeTab,
@@ -89,6 +97,8 @@ struct NotchIslandRoot: View {
             )
             Group {
                 switch ui.activeTab {
+                case .dispatch:
+                    IslandDispatchPane(state: dispatch, ui: ui, act: act, compact: false)
                 case .decision:
                     if let p = ui.decisionResolved.page {
                         IslandDecisionCard(page: p, ui: ui, replies: replies, act: act)
@@ -113,6 +123,7 @@ struct NotchIslandRoot: View {
             }
             .id(ui.activeTab)
             .transition(.opacity)
+            }
         }
         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -231,6 +242,8 @@ struct IslandWings: View {
                 title(state.busy.count > 1 ? "\(state.busy.count) 个在忙" : (state.busy.first?.name ?? "正在干活"))
             case .recent:
                 title("最近刚忙完")
+            case .dispatch:
+                title(ui.home ? "Orca 助手" : "快速派活")
             }
         } else {
             switch ui.mode {

@@ -31,7 +31,8 @@ struct IslandTopTabs: View {
 
     var body: some View {
         let items = tabs
-        if !items.isEmpty {
+        // 「派活」固定在最右，岛有内容时总在（所以这一行总出现）。
+        Group {
             HStack(spacing: 3) {
                 ForEach(items) { item in
                     IslandTabPill(tab: item.tab, label: item.label, count: item.count, active: activeTab == item.tab) {
@@ -39,6 +40,7 @@ struct IslandTopTabs: View {
                     }
                 }
                 Spacer(minLength: 0)
+                IslandDispatchTabPill(active: activeTab == .dispatch) { onSelect(.dispatch) }
             }
             .frame(minHeight: 26)
             .padding(.bottom, 6)
@@ -91,6 +93,8 @@ private struct IslandTabPill: View {
             Circle().fill(Theme.green).frame(width: 5.5, height: 5.5)
         case .recent:
             Circle().fill(Theme.ink3).frame(width: 5.5, height: 5.5)
+        case .dispatch:
+            EmptyView()
         }
     }
 }

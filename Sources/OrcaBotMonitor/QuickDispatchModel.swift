@@ -202,6 +202,9 @@ final class QuickDispatchModel: ObservableObject {
         }
     }
 
+    /// 刘海里派活成功：和小窗发完一样记住「上次派过活的」，下次排在最前。
+    func rememberDispatched(_ bot: BotStatus) { defaults.set(bot.id, forKey: Self.lastKey) }
+
     /// 面板已经在屏上、只是没拿着焦点：把焦点要回输入框，不清掉打了一半的话。
     func requestFocus() { focusRequest += 1 }
 

@@ -11,6 +11,8 @@ extension MonitorStore {
         set {
             guard newValue != island.enabled else { return }
             objectWillChange.send()
+            // 两个派活界面不能同时开：打开刘海模式时先收掉快速派活小窗（关掉时岛整个拆掉）。
+            if newValue { quick.close(reason: "改用刘海动态岛") }
             island.setEnabled(newValue)
         }
     }
@@ -21,7 +23,7 @@ extension MonitorStore {
             let c = NotchIslandController(model: self?.island.model ?? NotchIslandModel(),
                                           replies: self?.replies ?? ReplyCenter(),
                                           reader: self?.preview.reader ?? FullMessageReader(),
-                                          dispatcher: self?.dispatcher)
+                                          dispatcher: self?.dispatcher, quickModel: self?.quick.model)
             c.actions = IslandActions(
                 jump: { [weak self] in self?.jump($0) },
                 markRead: { [weak self] in self?.markUnreadRead($0) },
@@ -34,7 +36,13 @@ extension MonitorStore {
                     guard let sender = self?.replies.sender else { throw SendError.noHomeChat }
                     return try await sender.homeChat(bot: bot.name, host: bot.host)
                 },
-                lateNotice: { [weak self] title, body in self?.notifier.postNote(title: title, body: body) }
+                lateNotice: { [weak self] title, body in self?.notifier.postNote(title: title, body: body) },
+                bots: { [weak self] in self?.allBots ?? [] },
+                homeOpenChanged: { [weak self] open in
+                    guard let self, self.island.homeOpen != open else { return }
+                    self.island.homeOpen = open
+                    self.syncIsland()
+                }
             )
             return c
         }
@@ -58,7 +66,9 @@ extension MonitorStore {
         island.apply(NotchIsland.build(currentSnapshot(now: now), now: now, answered: replies.answeredKeys,
                                        hiddenUnread: readUnread.markers.union(allSuppressedUnreadMarkers()),
                                        justDone: island.justDone, justDoneHost: island.justDoneHost,
-                                       archive: archive, snoozed: island.activeSnoozedKeys(now: now)))
+                                       archive: archive, snoozed: island.activeSnoozedKeys(now: now),
+                                       includeRecent: island.homeOpen))
+        island.controller?.refreshDispatchBots(allBots)
     }
 
     /// 本轮的变化（和「刚忙完」通知同一批事件：启动第一轮只建基线、失联恢复不算）。
