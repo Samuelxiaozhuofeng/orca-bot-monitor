@@ -19,8 +19,14 @@ extension AppDelegate {
         if state == nil || state == "--debug-state=island" {
             store.debugFreeze(hosts: IslandFixtures.hosts(pose), loaded: true)
         }
+        // `--debug-island-theme=warm|pixel|classic`：只在这次运行里换主题，不写入设置。
+        if let t = args.first(where: { $0.hasPrefix("--debug-island-theme=") })
+            .flatMap({ IslandTheme(rawValue: String($0.dropFirst("--debug-island-theme=".count))) }) {
+            IslandTheme.current = t
+        }
         Self.startIslandOffscreen(store)
         let c = store.island.controller
+        c?.applyTheme()
         switch pose {
         case "just-done": store.island.justDoneDuration = 600; store.island.flashJustDone("笔记整理")
         case "busy-expanded", "decision-expanded", "unread-expanded", "decision-snooze":
@@ -146,12 +152,15 @@ extension AppDelegate {
             if case .external = c.ui.screen { external = true } else { external = false }
             let barH: CGFloat = external ? 24 : IslandGeometry.wingsHeight(c.ui.screen)
             Theme.nsIslandShotMenubar.setFill(); NSRect(x: 0, y: h - barH, width: w, height: barH).fill()
-            if case .notch(let n, _) = c.ui.screen {
-                Theme.nsIslandShotNotch.setFill()
-                let r = NSRect(x: (w - n.width) / 2, y: h - n.height, width: n.width, height: n.height)
-                NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10).fill()
-                NSRect(x: r.minX, y: r.midY, width: r.width, height: r.height / 2).fill()
+            let drawNotch = {
+                if case .notch(let n, _) = c.ui.screen {
+                    Theme.nsIslandShotNotch.setFill()
+                    let r = NSRect(x: (w - n.width) / 2, y: h - n.height, width: n.width, height: n.height)
+                    NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10).fill()
+                    NSRect(x: r.minX, y: r.midY, width: r.width, height: r.height / 2).fill()
+                }
             }
+            drawNotch()
             if let island {
                 let top: CGFloat = external ? IslandGeometry.capsuleTopGap : 0
                 let x: CGFloat
@@ -171,6 +180,8 @@ extension AppDelegate {
                 island.draw(in: r)
                 NSGraphicsContext.restoreGraphicsState()
             }
+            // 真机上硬件刘海永远盖在岛上面：浅色岛体的主题要把假刘海再画一遍才像真的。
+            drawNotch()
         }
         NSGraphicsContext.restoreGraphicsState()
         return canvas

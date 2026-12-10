@@ -24,6 +24,8 @@ final class NotchIslandHub {
 
     let model = NotchIslandModel()
     private(set) var enabled: Bool
+    /// 齿轮「刘海主题」（默认暖色俏皮，记住选择）。
+    private(set) var theme: IslandTheme
     private(set) var controller: NotchIslandController?
     /// 岛的状态被重算过几次（单测用：开关关着时应一直是 0）。
     private(set) var computeCount = 0
@@ -52,6 +54,8 @@ final class NotchIslandHub {
     init(defaults: UserDefaults) {
         self.defaults = defaults
         enabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
+        theme = IslandTheme.load(defaults)
+        IslandTheme.current = theme
     }
 
     /// 应用启动后开始工作；offscreen：只在背后画（截图 / 自检），不上屏。
@@ -61,6 +65,14 @@ final class NotchIslandHub {
         guard enabled else { return }
         ensureController()
         onNeedSync()
+    }
+
+    func setTheme(_ t: IslandTheme) {
+        guard t != theme else { return }
+        theme = t
+        IslandTheme.current = t
+        defaults.set(t.rawValue, forKey: IslandTheme.key)
+        controller?.applyTheme()
     }
 
     func setEnabled(_ on: Bool) {

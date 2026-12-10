@@ -10,7 +10,7 @@ struct IslandDropZoneView: View {
     var body: some View {
         VStack(spacing: 6) {
             ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous)
                     .fill(Theme.islandDropBadgeFill)
                     .frame(width: 30, height: 30)
                 Image(systemName: "arrow.down")
@@ -31,11 +31,11 @@ struct IslandDropZoneView: View {
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous)
                 .fill(Theme.islandDropFill)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.r(14), style: .continuous)
                 .strokeBorder(Theme.islandDropStroke, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
         )
         .padding(.top, 4)
@@ -88,12 +88,12 @@ struct IslandAttachmentStrip: View {
                 IslandThumbnailImage(url: item.url)
                     .frame(width: 44, height: 44)
                     .background(Theme.islandInputFill)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Theme.cardStroke, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
+                            .strokeBorder(Theme.cCardStroke, lineWidth: 1)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous))
             }
             .buttonStyle(.plain)
             .help("点一下放大查看（\(item.displayName)）")
@@ -111,17 +111,17 @@ struct IslandAttachmentStrip: View {
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Theme.islandBrandText)
                         .frame(width: 24, height: 24)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.islandDraftPillFill))
+                        .background(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous).fill(Theme.islandDraftPillFill))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.displayName)
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(Theme.ink)
+                            .foregroundStyle(Theme.cInk)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         if let sz = item.sizeLabel {
                             Text(sz)
                                 .font(.system(size: 10))
-                                .foregroundStyle(Theme.ink3)
+                                .foregroundStyle(Theme.cInk3)
                                 .lineLimit(1)
                         }
                     }
@@ -130,12 +130,12 @@ struct IslandAttachmentStrip: View {
                 .padding(.trailing, 22)
                 .frame(height: 44)
                 .frame(maxWidth: 160, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.islandInputFill))
+                .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous).fill(Theme.islandInputFill))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Theme.cardStroke, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
+                        .strokeBorder(Theme.cCardStroke, lineWidth: 1)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous))
             }
             .buttonStyle(.plain)
             .help(item.path)
@@ -149,10 +149,10 @@ struct IslandAttachmentStrip: View {
         Button(action: action) {
             Image(systemName: "xmark")
                 .font(.system(size: 8.5, weight: .bold))
-                .foregroundStyle(Theme.onBrand)
+                .foregroundStyle(Theme.cOnBrand)
                 .frame(width: 15, height: 15)
-                .background(Circle().fill(Theme.islandThumbDeleteFill))
-                .contentShape(Circle())
+                .background(IslandDot().fill(Theme.islandThumbDeleteFill))
+                .contentShape(IslandDot())
         }
         .buttonStyle(PressDimStyle())
         .padding(2)
@@ -166,14 +166,14 @@ struct IslandAttachmentStrip: View {
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Theme.ink2)
+                .foregroundStyle(Theme.cInk2)
                 .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.clear))
+                .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous).fill(Color.clear))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
                         .strokeBorder(Theme.islandButtonStroke, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -196,12 +196,12 @@ struct IslandVPSAttachmentWarning: View {
             Spacer(minLength: 4)
             Button("换本机机器人", action: onSwitchLocal)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(Theme.cInk)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3.5)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.islandInputFill))
+                .background(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous).fill(Theme.islandInputFill))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous)
                         .strokeBorder(Theme.islandAmberStroke, lineWidth: 1)
                 )
                 .buttonStyle(PressDimStyle())
@@ -210,9 +210,9 @@ struct IslandVPSAttachmentWarning: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.islandAmberFill))
+        .background(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).fill(Theme.islandAmberFill))
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous)
                 .strokeBorder(Theme.islandAmberStroke, lineWidth: 1)
         )
     }
@@ -258,7 +258,7 @@ private struct IslandThumbnailImage: View {
         } else {
             Image(systemName: "photo")
                 .font(.system(size: 16))
-                .foregroundStyle(Theme.ink3)
+                .foregroundStyle(Theme.cInk3)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

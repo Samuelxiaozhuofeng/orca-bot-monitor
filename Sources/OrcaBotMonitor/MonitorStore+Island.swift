@@ -38,6 +38,16 @@ extension MonitorStore {
         }
     }
 
+    /// 齿轮里的「刘海主题」。
+    var islandTheme: IslandTheme {
+        get { island.theme }
+        set {
+            guard newValue != island.theme else { return }
+            objectWillChange.send()
+            island.setTheme(newValue)
+        }
+    }
+
     /// 截屏丢给虎鲸（全局快捷键 ⌃⇧A 触发；刘海开关关着时直接忽略）。
     func triggerIslandScreenCapture() {
         guard let c = islandEntry else { return }

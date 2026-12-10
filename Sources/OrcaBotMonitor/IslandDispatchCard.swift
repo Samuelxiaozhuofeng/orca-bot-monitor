@@ -7,9 +7,9 @@ extension Theme {
     /// 下拉列表底 / 选择按钮展开时（原型 --m-surface-hover）。
     static let islandRowHoverFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.96, da: 0.10)
     /// 下拉列表选中项（原型 --m-btn-hover）。
-    static let islandPickFill = Color.dyn(0x204F5C, 0x5BA3B5, la: 0.08, da: 0.18)
+    static var islandPickFill: Color { IslandTheme.current == .pixel ? Color.dyn(0x6BFF95, 0x6BFF95, la: 0.16, da: 0.16) : Color.dyn(0x204F5C, 0x5BA3B5, la: 0.08, da: 0.18) }
     /// 深青文字（原型 --m-brand-text）：深色下提亮才看得清。
-    static let islandBrandText = Color.dyn(0x204F5C, 0x72C1D6)
+    static var islandBrandText: Color { IslandTheme.current == .pixel ? Color.dyn(0x6BFF95, 0x6BFF95) : Color.dyn(0x204F5C, 0x72C1D6) }
 }
 
 /// 刘海展开卡「派活」页（也是空闲主页卡的上半部分）。
@@ -124,7 +124,7 @@ struct IslandDispatchCard: View {
                     Text(bot.name).lineLimit(1)
                     if bot.host.isRemote { IslandVPSBadge() }
                 }
-                Text("/").font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                Text("/").font(.system(size: 12)).foregroundStyle(Theme.cInk3)
                 pickerButton(open: model.menu == .destination, action: { model.toggleMenu(.destination) }) {
                     Text(Self.title(model.destination)).lineLimit(1).truncationMode(.tail)
                 }
@@ -140,7 +140,7 @@ struct IslandDispatchCard: View {
                     .fixedSize()
                 }
             } else {
-                Text("现在没有可以派活的机器人").font(.system(size: 12)).foregroundStyle(Theme.ink2)
+                Text("现在没有可以派活的机器人").font(.system(size: 12)).foregroundStyle(Theme.cInk2)
             }
             Spacer(minLength: 0)
         }
@@ -152,13 +152,13 @@ struct IslandDispatchCard: View {
                 label()
                 Text("▾").opacity(0.6)
             }
-            .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink)
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.cInk)
             .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
                 .fill(open ? Theme.islandRowHoverFill : Theme.islandButtonFill))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(open ? Theme.brand : Theme.islandButtonStroke, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
+                .strokeBorder(open ? Theme.cBrand : Theme.islandButtonStroke, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous))
         }
         .buttonStyle(PressDimStyle())
     }
@@ -179,8 +179,8 @@ struct IslandDispatchCard: View {
             .onChange(of: selection) { proxy.scrollTo(selection) }
             .onAppear { proxy.scrollTo(selection) }
         }
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.islandRowHoverFill))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous).fill(Theme.islandRowHoverFill))
+        .overlay(RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous).strokeBorder(Theme.cCardStroke, lineWidth: 1))
     }
 
     private var botRows: some View {
@@ -195,7 +195,7 @@ struct IslandDispatchCard: View {
                     let blocked = hasAtt && bot.host.isRemote
                     Text(Self.botRowTrailingText(bot, hasAttachments: hasAtt))
                         .font(.system(size: 11))
-                        .foregroundStyle(blocked ? Theme.islandAmberInk : Theme.ink3)
+                        .foregroundStyle(blocked ? Theme.islandAmberInk : Theme.cInk3)
                 }
             }
             .id("b\(i)")
@@ -211,7 +211,7 @@ struct IslandDispatchCard: View {
                         Text(Self.title(d)).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 6)
                         if Self.isBusy(d, bot: model.current, chats: model.chats) {
-                            Text("在忙·会排队").font(.system(size: 10.5)).foregroundStyle(Theme.green)
+                            Text("在忙·会排队").font(.system(size: 10.5)).foregroundStyle(Theme.cGreen)
                         }
                     }
                     if let p = model.preview(at: i) { previewLines(p) }
@@ -224,10 +224,10 @@ struct IslandDispatchCard: View {
     private func option<L: View>(on: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
         Button(action: action) {
             label()
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink)
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.cInk)
                 .padding(.horizontal, 8).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? Theme.islandPickFill : Color.clear))
+                .background(RoundedRectangle(cornerRadius: Theme.r(7), style: .continuous).fill(on ? Theme.islandPickFill : Color.clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressDimStyle())
@@ -240,7 +240,7 @@ struct IslandDispatchCard: View {
             if let you = p.you { Text("你：\(you)").lineLimit(1).truncationMode(.tail) }
             if let it = p.it { Text("它：\(it)").lineLimit(1).truncationMode(.tail) }
         }
-        .font(.system(size: 11)).foregroundStyle(Theme.ink2)
+        .font(.system(size: 11)).foregroundStyle(Theme.cInk2)
     }
 
     /// 列表收起时、无附件且选中的是主对话 / 已有对话：在选择行下面直接给两行短预览（＋新对话与带附件时收起让位）。
@@ -266,7 +266,7 @@ struct IslandDispatchCard: View {
                 Button(action: onCapture) {
                     Image(systemName: "camera.viewfinder")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.ink3)
+                        .foregroundStyle(Theme.cInk3)
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
@@ -275,10 +275,10 @@ struct IslandDispatchCard: View {
                 .help("框选截屏丢进来（⌃⇧A）")
             }
             .padding(.leading, 9).padding(.trailing, 5).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.islandInputFill))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(isFocused ? Theme.brand : Theme.islandButtonStroke, lineWidth: 1))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).fill(Theme.islandInputFill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous)
+                .strokeBorder(isFocused ? Theme.cBrand : Theme.islandButtonStroke, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous)
                 .strokeBorder(isFocused ? Theme.islandInputFocusRing : .clear, lineWidth: 2).padding(-1))
             Button("发送") { onSubmit(false) }
                 .buttonStyle(IslandSendButtonStyle())
@@ -295,10 +295,10 @@ struct IslandDispatchCard: View {
             Spacer(minLength: 4)
             Button("选机器人") { model.toggleMenu(.bot) }
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(Theme.cInk)
                 .padding(.horizontal, 8).padding(.vertical, 3.5)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.islandInputFill))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.islandAmberStroke, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous).fill(Theme.islandInputFill))
+                .overlay(RoundedRectangle(cornerRadius: Theme.r(6), style: .continuous).strokeBorder(Theme.islandAmberStroke, lineWidth: 1))
                 .buttonStyle(PressDimStyle())
                 .fixedSize()
         }
@@ -308,15 +308,15 @@ struct IslandDispatchCard: View {
     private func dropErrorBar(_ message: String) -> some View {
         Text(message)
             .font(.system(size: 11.5))
-            .foregroundStyle(Theme.rust)
+            .foregroundStyle(Theme.cRust)
             .fixedSize(horizontal: false, vertical: true)
-            .modifier(DispatchBar(fill: Theme.islandErrorFill, stroke: Theme.rustStroke))
+            .modifier(DispatchBar(fill: Theme.islandErrorFill, stroke: Theme.cRustStroke))
     }
 
     private func noteRow(_ n: (text: String, busy: Bool)) -> some View {
         HStack(spacing: 5) {
-            if n.busy { Circle().fill(Theme.green).frame(width: 5.5, height: 5.5) }
-            Text(n.text).font(.system(size: 11)).foregroundStyle(Theme.ink2)
+            if n.busy { IslandDot().fill(Theme.cGreen).frame(width: 5.5, height: 5.5) }
+            Text(n.text).font(.system(size: 11)).foregroundStyle(Theme.cInk2)
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 5)
@@ -331,20 +331,20 @@ struct IslandDispatchCard: View {
             HStack(spacing: 4) {
                 Text(summary)
                     .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(Theme.cInk).lineLimit(1).truncationMode(.tail)
                 Text("· \(left) 秒后发出")
                     .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(Theme.ink).fixedSize()
+                    .foregroundStyle(Theme.cInk).fixedSize()
                 Spacer(minLength: 4)
-                Button("撤销", action: onUndo).buttonStyle(IslandOutlineButton(tint: Theme.rust))
+                Button("撤销", action: onUndo).buttonStyle(IslandOutlineButton(tint: Theme.cRust))
             }
         }
-        .modifier(DispatchBar(fill: Theme.cardFill, stroke: Theme.rustStroke))
+        .modifier(DispatchBar(fill: Theme.cCardFill, stroke: Theme.cRustStroke))
     }
 
     private var sendingBar: some View {
-        Text("正在发出…").font(.system(size: 12.5)).foregroundStyle(Theme.ink2)
-            .modifier(DispatchBar(fill: Theme.cardFill, stroke: Theme.cardStroke))
+        Text("正在发出…").font(.system(size: 12.5)).foregroundStyle(Theme.cInk2)
+            .modifier(DispatchBar(fill: Theme.cCardFill, stroke: Theme.cCardStroke))
     }
 
     private func sentBar(_ s: QuickDispatchModel.Sent) -> some View {
@@ -352,11 +352,11 @@ struct IslandDispatchCard: View {
             HStack(spacing: 7) {
                 Image(systemName: s.warning == nil ? "checkmark" : "exclamationmark.triangle.fill")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(s.warning == nil ? Theme.green : Theme.warning)
+                    .foregroundStyle(s.warning == nil ? Theme.cGreen : Theme.warning)
                 Text(s.summary).font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(s.warning == nil ? Theme.green : Theme.ink).lineLimit(2)
+                    .foregroundStyle(s.warning == nil ? Theme.cGreen : Theme.cInk).lineLimit(2)
                 Spacer(minLength: 4)
-                Text("打开 ↗").font(.system(size: 11)).foregroundStyle(Theme.ink2)
+                Text("打开 ↗").font(.system(size: 11)).foregroundStyle(Theme.cInk2)
             }
             .modifier(DispatchBar(fill: Theme.islandSentFill, stroke: .clear))
             .contentShape(Rectangle())
@@ -367,20 +367,20 @@ struct IslandDispatchCard: View {
     private func errorBar(bot: String, why: String, canRetry: Bool, uncertain: Bool) -> some View {
         HStack(alignment: .center, spacing: 8) {
             Text(SendErrorText.headline(bot: bot, uncertain: uncertain) + "：\(why)")
-                .font(.system(size: 12)).foregroundStyle(Theme.rust).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Theme.cRust).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             if canRetry {
-                Button("重试", action: onRetry).buttonStyle(IslandSolidMiniButton(fill: Theme.rustButton))
+                Button("重试", action: onRetry).buttonStyle(IslandSolidMiniButton(fill: Theme.cRustButton))
             } else if let bot = model.current {
-                Button("去 Orca 看 ↗") { onOpen(bot.jump) }.buttonStyle(IslandOutlineButton(tint: Theme.rust))
+                Button("去 Orca 看 ↗") { onOpen(bot.jump) }.buttonStyle(IslandOutlineButton(tint: Theme.cRust))
             }
         }
-        .modifier(DispatchBar(fill: Theme.islandErrorFill, stroke: Theme.rustStroke))
+        .modifier(DispatchBar(fill: Theme.islandErrorFill, stroke: Theme.cRustStroke))
     }
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Text(Self.footerHint(isExternal: isExternal)).font(.system(size: 11)).foregroundStyle(Theme.ink3).lineLimit(1)
+            Text(Self.footerHint(isExternal: isExternal)).font(.system(size: 11)).foregroundStyle(Theme.cInk3).lineLimit(1)
             Spacer(minLength: 0)
             Button("打开 Orca ↗") { onOpen(model.current?.jump ?? .appOnly) }.buttonStyle(IslandTextButton(primary: true))
         }
@@ -390,7 +390,7 @@ struct IslandDispatchCard: View {
 
     /// 机器人状态点：在忙绿、其余灰（锈红只给「等你」，这里不用）。
     static func dot(_ bot: BotStatus) -> some View {
-        Circle().fill(bot.isBusy ? Theme.green : Theme.ink3).frame(width: 6.5, height: 6.5)
+        IslandDot().fill(bot.isBusy ? Theme.cGreen : Theme.cInk3).frame(width: 6.5, height: 6.5)
     }
 
     static func title(_ d: DispatchDestination) -> String {
@@ -464,7 +464,7 @@ private struct DispatchBar: ViewModifier {
     func body(content: Content) -> some View {
         content.padding(.horizontal, 11).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(fill))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(stroke, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).strokeBorder(stroke, lineWidth: 1))
     }
 }

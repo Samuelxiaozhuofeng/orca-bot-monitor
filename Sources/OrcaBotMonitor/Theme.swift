@@ -50,23 +50,7 @@ enum Theme {
     static let tableStripeFill = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.02, da: 0.035)
     static let markdownLink = Color.dyn(0x204F5C, 0x6BBBD0)
 
-    /// 刘海动态岛：贴边岛体永远纯黑（和硬件刘海连成一体），上面的字和点用固定的浅色；展开内卡跟随深浅色。
-    static let islandBlack = Color.dyn(0x000000, 0x000000)
-    static let islandUrgentTop = Color.dyn(0x090606, 0x090606)
-    static let islandUrgentBottom = Color.dyn(0x1B0D0B, 0x1B0D0B)
-    static let islandInk = Color.dyn(0xF4F6F7, 0xF4F6F7)
-    static let islandInk2 = Color.dyn(0xF4F6F7, 0xF4F6F7, la: 0.68, da: 0.68)
-    static let islandGreen = Color.dyn(0x74CDA3, 0x74CDA3)
-    static let islandRust = Color.dyn(0xF29A85, 0xF29A85)
-    static let islandBadgeFill = Color.dyn(0xBE5039, 0xBE5039, la: 0.28, da: 0.28)
-    static let islandBadgeInk = Color.dyn(0xF7B3A2, 0xF7B3A2)
-    static let islandBannerInk = Color.dyn(0xFBE9E4, 0xFBE9E4)
-    static let islandBannerHint = Color.dyn(0xF7B3A2, 0xF7B3A2, la: 0.78, da: 0.78)
-    static let islandBannerLine = Color.dyn(0xF29A85, 0xF29A85, la: 0.14, da: 0.14)
-    static let islandEdge = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.10, da: 0.10)
-    static let islandCapsuleEdge = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.14, da: 0.14)
-    static let islandUrgentEdge = Color.dyn(0xF29A85, 0xF29A85, la: 0.42, da: 0.42)
-    static let islandUnreadEdge = Color.dyn(0xF29A85, 0xF29A85, la: 0.26, da: 0.26)
+    /// 刘海动态岛：岛体配色随「刘海主题」变（见 IslandTheme.swift）；下面是展开内卡用的、跟随深浅色的颜色。
     static let islandTagRust = Color.dyn(0xA5402D, 0xF29A85, la: 0.12, da: 0.16)
     static let islandTagGreen = Color.dyn(0x34805F, 0x74CDA3, la: 0.12, da: 0.16)
     static let islandButtonFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.82, da: 0.08)
@@ -77,24 +61,19 @@ enum Theme {
     static let islandTabHover = Color.dyn(0x1E2B38, 0xFFFFFF, la: 0.06, da: 0.06)
     static let islandTabActive = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.92, da: 0.14)
     static let islandErrorFill = Color.dyn(0xA5402D, 0xF29A85, la: 0.10, da: 0.12)
-    static let islandDraftPillFill = Color.dyn(0x204F5C, 0x72C1D6, la: 0.10, da: 0.16)
-    static let islandKbdPillFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.12, da: 0.12)
+    static var islandDraftPillFill: Color { IslandTheme.current == .pixel ? Color.dyn(0x6BFF95, 0x6BFF95, la: 0.14, da: 0.14) : Color.dyn(0x204F5C, 0x72C1D6, la: 0.10, da: 0.16) }
     static let islandRowActiveFill = Color.dyn(0xFFFFFF, 0xFFFFFF, la: 0.92, da: 0.10)
-    static let islandInputFocusRing = Color.dyn(0x204F5C, 0x72C1D6, la: 0.14, da: 0.22)
+    static var islandInputFocusRing: Color { IslandTheme.current == .pixel ? Color.dyn(0x6BFF95, 0x6BFF95, la: 0.26, da: 0.26) : Color.dyn(0x204F5C, 0x72C1D6, la: 0.14, da: 0.22) }
     /// 刘海拖放接收区与 VPS 无法收图琥珀提示色（深浅色均清晰可读）。
-    static let islandDropFill = Color.dyn(0x204F5C, 0x204F5C, la: 0.24, da: 0.24)
-    static let islandDropStroke = Color.dyn(0x72C1D6, 0x72C1D6, la: 0.72, da: 0.72)
-    static let islandDropBadgeFill = Color.dyn(0x72C1D6, 0x72C1D6, la: 0.16, da: 0.16)
-    static let islandDropAccent = Color.dyn(0x72C1D6, 0x72C1D6)
     static let islandThumbDeleteFill = Color.dyn(0x000000, 0x000000, la: 0.68, da: 0.68)
     static let islandAmberInk = Color.dyn(0x9E6716, 0xE8B154)
     static let islandAmberFill = Color.dyn(0xB87A24, 0xE8B154, la: 0.12, da: 0.14)
     static let islandAmberStroke = Color.dyn(0xB87A24, 0xE8B154, la: 0.30, da: 0.32)
     /// 就地验收按钮、静态加载块、缺失占位与多图蒙层（对齐定稿原型）。
-    static let islandApproveText = Color.dyn(0x2B7A4B, 0x53C47C)
+    static var islandApproveText: Color { IslandTheme.current == .pixel ? Color.dyn(0x6BFF95, 0x6BFF95) : Color.dyn(0x2B7A4B, 0x53C47C) }
     static let islandApproveFill = Color.dyn(0x2B7A4B, 0x53C47C, la: 0.11, da: 0.14)
     static let islandApproveStroke = Color.dyn(0x2B7A4B, 0x53C47C, la: 0.25, da: 0.30)
-    static let islandReworkActiveFill = Color.dyn(0x204F5C, 0x72C1D6, la: 0.10, da: 0.15)
+    static var islandReworkActiveFill: Color { IslandTheme.current == .pixel ? Color.dyn(0x6BFF95, 0x6BFF95, la: 0.14, da: 0.14) : Color.dyn(0x204F5C, 0x72C1D6, la: 0.10, da: 0.15) }
     static let islandStaticLoadingFill = Color.dyn(0x1C1C1E, 0xFFFFFF, la: 0.06, da: 0.07)
     static let islandSurfaceFill = Color.dyn(0xFFFFFF, 0x272A30)
     static let islandMediaMoreOverlay = Color.black.opacity(0.46)

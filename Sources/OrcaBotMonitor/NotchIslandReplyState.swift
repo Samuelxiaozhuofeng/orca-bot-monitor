@@ -51,6 +51,8 @@ enum IslandAcceptMode: Equatable {
 @MainActor
 final class IslandUIState: ObservableObject {
     @Published var expanded = false
+    /// 当前刘海主题（换主题时整张岛重建一次）。
+    @Published var theme = IslandTheme.current
     @Published var activeTab: NotchIsland.Tab = .decision
     @Published var decisionResolved = IslandPager.Resolved(page: nil, index: nil, total: 0)
     @Published var unreadResolved = IslandPager.Resolved(page: nil, index: nil, total: 0)

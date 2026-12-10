@@ -76,7 +76,7 @@ struct IslandReaderView: View {
             Divider()
             HStack {
                 Text("可选中复制 · 看完关掉回刘海接着验收或回复")
-                    .font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                    .font(.system(size: 11)).foregroundStyle(Theme.cInk3)
                 Spacer()
                 Button("复制全文") {
                     NSPasteboard.general.clearContents()

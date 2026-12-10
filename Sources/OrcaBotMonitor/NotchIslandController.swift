@@ -452,6 +452,7 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         p.delegate = self
         p.quickLook = quickLook
+        p.appearance = IslandTheme.current.windowAppearance
         let root = NotchIslandRoot(model: model, ui: ui, replies: replies, act: IslandViewActions(self), dispatch: dispatchState)
         let host = FirstMouseHostingView(rootView: root)
         // 照抄悬停浮卡：关掉自动调窗 + 普通 NSView 容器，窗口尺寸只由 place() 手动设。

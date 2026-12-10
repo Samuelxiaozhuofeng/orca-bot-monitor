@@ -31,6 +31,11 @@ struct SettingsMenu: View {
             Toggle("开机自动启动", isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
             Toggle("菜单栏图标旁显示数字", isOn: $store.showMenuBarCounts)
             Toggle("显示刘海动态岛", isOn: $store.showNotchIsland)
+            if store.showNotchIsland {
+                Picker("刘海主题：\(store.islandTheme.label)", selection: $store.islandTheme) {
+                    ForEach(IslandTheme.allCases) { Text($0.label).tag($0) }
+                }
+            }
             Divider()
             Toggle("提示音", isOn: $alertSounds.isEnabled)
             Menu("忙完：\(alertSounds.finished.label)") {

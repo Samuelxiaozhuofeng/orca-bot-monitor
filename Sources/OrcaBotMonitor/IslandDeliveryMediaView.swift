@@ -107,11 +107,11 @@ struct IslandDeliveryMediaView: View {
             Text("正在读取交付截图…")
                 .font(.system(size: 11.5))
         }
-        .foregroundStyle(Theme.ink3)
+        .foregroundStyle(Theme.cInk3)
         .frame(maxWidth: .infinity)
         .frame(height: 68)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.islandStaticLoadingFill))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous).fill(Theme.islandStaticLoadingFill))
+        .overlay(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous).strokeBorder(Theme.cCardStroke, lineWidth: 1))
     }
 
     private func missingSlot(extraCount: Int, single: Bool) -> some View {
@@ -120,7 +120,7 @@ struct IslandDeliveryMediaView: View {
                 BrokenImageGlyph()
                 Text("图片找不到了")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.ink3)
+                    .foregroundStyle(Theme.cInk3)
                     .lineLimit(1)
             }
             if extraCount > 0 {
@@ -131,7 +131,7 @@ struct IslandDeliveryMediaView: View {
                             .font(.system(size: 10.5, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Capsule().fill(Theme.islandMediaMoreOverlay))
+                            .background(IslandPill().fill(Theme.islandMediaMoreOverlay))
                             .padding(4)
                     }
                     Spacer()
@@ -140,9 +140,9 @@ struct IslandDeliveryMediaView: View {
         }
         .frame(maxWidth: single ? 132 : .infinity)
         .frame(width: single ? 132 : nil, height: single ? 76 : 68)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.cardFill))
+        .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous).fill(Theme.cCardFill))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
                 .strokeBorder(Theme.islandButtonStroke, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
         )
         .help("原图片文件已被清理或移动")
@@ -176,12 +176,12 @@ private struct IslandShotThumbButton: View {
             }
             .frame(maxWidth: single ? 132 : .infinity)
             .frame(width: single ? 132 : nil, height: single ? 76 : 68)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(hover ? Theme.islandBrandText : Theme.cardStroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
+                    .strokeBorder(hover ? Theme.islandBrandText : Theme.cCardStroke, lineWidth: 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
@@ -195,11 +195,11 @@ private struct BrokenImageGlyph: View {
         Canvas { ctx, size in
             let w = size.width, h = size.height
             let box = Path(roundedRect: CGRect(x: 2, y: 2.5, width: w - 4, height: h - 5), cornerRadius: 2.5)
-            ctx.stroke(box, with: .color(Theme.ink3), lineWidth: 1.3)
+            ctx.stroke(box, with: .color(Theme.cInk3), lineWidth: 1.3)
             var slash = Path()
             slash.move(to: CGPoint(x: 1.5, y: 1.5))
             slash.addLine(to: CGPoint(x: w - 1.5, y: h - 1.5))
-            ctx.stroke(slash, with: .color(Theme.ink3), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+            ctx.stroke(slash, with: .color(Theme.cInk3), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
         }
         .frame(width: 15, height: 15)
         .accessibilityHidden(true)

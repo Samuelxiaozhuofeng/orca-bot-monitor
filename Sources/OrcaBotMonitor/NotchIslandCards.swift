@@ -13,25 +13,25 @@ struct IslandDecisionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             IslandCardHeader(resolved: ui.decisionResolved, act: act) {
-                Text(page.attention.botName).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink)
+                Text(page.attention.botName).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.cInk)
                 if page.attention.host.isRemote { IslandVPSBadge() }
-                Text("· " + (page.attention.title ?? "")).font(.system(size: 12)).foregroundStyle(Theme.ink2)
+                Text("· " + (page.attention.title ?? "")).font(.system(size: 12)).foregroundStyle(Theme.cInk2)
                     .lineLimit(1).truncationMode(.tail)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(page.questionText).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text(page.questionText).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.cInk)
                     .fixedSize(horizontal: false, vertical: true)
                 if let ctx = context {
-                    Text(ctx).font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(2)
+                    Text(ctx).font(.system(size: 12)).foregroundStyle(Theme.cInk2).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 actionArea.padding(.top, 7)
             }
             .padding(.horizontal, 12).padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(LinearGradient(colors: [Theme.rustCardTop, Theme.rustCardBottom], startPoint: .top, endPoint: .bottom)))
-            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.rustStroke, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Theme.r(11), style: .continuous)
+                .fill(LinearGradient(colors: [Theme.cRustCardTop, Theme.cRustCardBottom], startPoint: .top, endPoint: .bottom)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(11), style: .continuous).strokeBorder(Theme.cRustStroke, lineWidth: 1))
             footer
             if ui.inputOpen { input }
         }
@@ -50,36 +50,36 @@ struct IslandDecisionCard: View {
                 let left = max(1, Int(ceil(until.timeIntervalSince(ctx.date))))
                 HStack(spacing: 10) {
                     Text("已选「\(Summary.oneLine(entry?.answer ?? "", max: 24))」· \(left) 秒后发出")
-                        .font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(Theme.ink).lineLimit(1)
+                        .font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(Theme.cInk).lineLimit(1)
                     Spacer(minLength: 4)
-                    Button("撤销") { act.undo() }.buttonStyle(IslandOutlineButton(tint: Theme.rust))
+                    Button("撤销") { act.undo() }.buttonStyle(IslandOutlineButton(tint: Theme.cRust))
                 }
             }
-            .modifier(IslandBar(stroke: Theme.rustStroke, fill: Theme.cardFill))
+            .modifier(IslandBar(stroke: Theme.cRustStroke, fill: Theme.cCardFill))
         case .sending?:
-            Text("正在发给 \(page.attention.botName)…").font(.system(size: 12.5)).foregroundStyle(Theme.ink2)
-                .modifier(IslandBar(stroke: Theme.cardStroke, fill: Theme.cardFill))
+            Text("正在发给 \(page.attention.botName)…").font(.system(size: 12.5)).foregroundStyle(Theme.cInk2)
+                .modifier(IslandBar(stroke: Theme.cCardStroke, fill: Theme.cCardFill))
         case .sent?:
             HStack(spacing: 7) {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
                 Text("已发给 \(page.attention.botName)：「\(Summary.oneLine(entry?.answer ?? "", max: 24))」").lineLimit(1)
             }
-            .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.green)
+            .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.cGreen)
             .modifier(IslandBar(stroke: .clear, fill: Theme.islandSentFill))
         case .failed(let why)?:
             VStack(alignment: .leading, spacing: 7) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(Theme.warning)
-                    Text("没发出去：\(why)").font(.system(size: 12.5)).foregroundStyle(Theme.ink)
+                    Text("没发出去：\(why)").font(.system(size: 12.5)).foregroundStyle(Theme.cInk)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Button("重试") { act.retry() }.buttonStyle(IslandOutlineButton(tint: Theme.rust))
+                    Button("重试") { act.retry() }.buttonStyle(IslandOutlineButton(tint: Theme.cRust))
                 }
                 options
             }
         case nil:
             if ui.resolved.orphaned {
-                Text("这件事已经不在等你拍板里了（可能在别处答过）").font(.system(size: 12.5)).foregroundStyle(Theme.ink2)
+                Text("这件事已经不在等你拍板里了（可能在别处答过）").font(.system(size: 12.5)).foregroundStyle(Theme.cInk2)
             } else {
                 options
             }
@@ -96,7 +96,7 @@ struct IslandDecisionCard: View {
                             if o.recommended {
                                 Text("推荐").font(.system(size: 10, weight: .semibold))
                                     .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(RoundedRectangle(cornerRadius: 4).fill(Theme.islandRecTagFill))
+                                    .background(RoundedRectangle(cornerRadius: Theme.r(4)).fill(Theme.islandRecTagFill))
                             }
                         }
                     }
@@ -131,11 +131,11 @@ struct IslandDecisionCard: View {
             HStack(spacing: 6) {
                 TextField("输入给 \(page.attention.botName) 的回复（回车发，3 秒可撤销）", text: Binding(
                     get: { ui.drafts[page.id] ?? "" }, set: { ui.drafts[page.id] = $0 }))
-                    .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(Theme.ink)
+                    .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(Theme.cInk)
                     .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.islandInputFill))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(inputFocused ? Theme.brand : Theme.islandButtonStroke, lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous).fill(Theme.islandInputFill))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
+                        .strokeBorder(inputFocused ? Theme.cBrand : Theme.islandButtonStroke, lineWidth: 1))
                     .focused($inputFocused)
                     .onSubmit { act.submit() }
                 Button("发送") { act.submit() }.buttonStyle(BrandButtonStyle())
@@ -162,13 +162,13 @@ struct IslandCardHeader<Lead: View>: View {
                     Button("‹") { act.previous() }.buttonStyle(IslandPagerButton())
                         .disabled((resolved.index ?? 0) == 0 || resolved.index == nil)
                     Text(resolved.index.map { "\($0 + 1) / \(resolved.total)" } ?? "— / \(resolved.total)")
-                        .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Theme.ink2).padding(.horizontal, 3)
+                        .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Theme.cInk2).padding(.horizontal, 3)
                     Button("›") { act.next() }.buttonStyle(IslandPagerButton())
                         .disabled(resolved.index.map { $0 >= resolved.total - 1 } ?? true)
                 }
                 .fixedSize()
             } else if let trailingText, !trailingText.isEmpty {
-                Text(trailingText).font(.system(size: 11)).foregroundStyle(Theme.ink3).fixedSize()
+                Text(trailingText).font(.system(size: 11)).foregroundStyle(Theme.cInk3).fixedSize()
             }
         }
     }
@@ -178,7 +178,7 @@ struct IslandTag: View {
     let text: String, fill: Color, ink: Color
     var body: some View {
         Text(text).font(.system(size: 11, weight: .semibold)).foregroundStyle(ink)
-            .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(fill)).fixedSize()
+            .padding(.horizontal, 7).padding(.vertical, 2).background(IslandPill().fill(fill)).fixedSize()
     }
 }
 
@@ -191,11 +191,11 @@ struct IslandOptionButton: ButtonStyle {
         let solid = recommended || brand
         configuration.label
             .font(.system(size: 12.5, weight: solid ? .semibold : .medium))
-            .foregroundStyle(solid ? Theme.onBrand : Theme.ink)
+            .foregroundStyle(solid ? Theme.cOnBrand : Theme.cInk)
             .padding(.horizontal, 11).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(brand ? Theme.brand : recommended ? Theme.rustButton : (hover ? Theme.hover : Theme.islandButtonFill)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
+                .fill(brand ? Theme.cBrand : recommended ? Theme.cRustButton : (hover ? Theme.cHover : Theme.islandButtonFill)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
                 .strokeBorder(solid ? Color.clear : Theme.islandButtonStroke, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.82 : 1)
             .onHover { hover = $0 }
@@ -207,7 +207,7 @@ struct IslandOutlineButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 12, weight: .semibold)).foregroundStyle(tint)
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(tint, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(7), style: .continuous).strokeBorder(tint, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.7 : 1).contentShape(Rectangle())
     }
 }
@@ -217,7 +217,7 @@ struct IslandTextButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 12, weight: primary ? .semibold : .medium))
-            .foregroundStyle(primary ? Theme.markdownLink : Theme.ink2)
+            .foregroundStyle(primary ? Theme.cMarkdownLink : Theme.cInk2)
             .padding(.horizontal, 6).padding(.vertical, 4)
             .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.35).contentShape(Rectangle())
     }
@@ -226,10 +226,10 @@ struct IslandTextButton: ButtonStyle {
 struct IslandPagerButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 12)).foregroundStyle(Theme.ink)
+        configuration.label.font(.system(size: 12)).foregroundStyle(Theme.cInk)
             .frame(width: 22, height: 22)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.islandButtonFill))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.islandButtonStroke, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Theme.r(6)).fill(Theme.islandButtonFill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(6)).strokeBorder(Theme.islandButtonStroke, lineWidth: 1))
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.35)
     }
 }
@@ -239,8 +239,8 @@ private struct IslandBar: ViewModifier {
     func body(content: Content) -> some View {
         content.padding(.horizontal, 11).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(fill))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(stroke, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).strokeBorder(stroke, lineWidth: 1))
     }
 }
 

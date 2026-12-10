@@ -49,10 +49,10 @@ struct IslandDispatchTabPill: View {
         Button(action: action) {
             Text("派活")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(active ? Theme.onBrand : Theme.islandBrandText)
+                .foregroundStyle(active ? Theme.cOnBrand : Theme.islandBrandText)
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(active ? Theme.brand : (hover ? Theme.islandTabHover : .clear)))
+                .background(RoundedRectangle(cornerRadius: Theme.r(7), style: .continuous)
+                    .fill(active ? Theme.cBrand : (hover ? Theme.islandTabHover : .clear)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

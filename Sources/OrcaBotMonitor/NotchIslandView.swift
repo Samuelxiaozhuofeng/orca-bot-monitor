@@ -60,7 +60,13 @@ struct NotchIslandRoot: View {
         let shape = IslandShape(external: ui.isExternal, expanded: ui.expanded || isDrop,
                                 banner: !isDrop && ui.mode == .decision && !ui.expanded)
         ZStack(alignment: .top) {
-            shape.fill(bodyFill(visualMode))
+            if let lip = Theme.islandLip {
+                // 暖色主题：底下露一道深一点的边，岛体看起来有厚度。
+                shape.fill(lip)
+                shape.fill(Theme.islandBody(urgent: visualMode == .decision)).padding(.bottom, 2.5)
+            } else {
+                shape.fill(Theme.islandBody(urgent: visualMode == .decision))
+            }
             shape.strokeBorder(edge(visualMode), lineWidth: 1)
             VStack(spacing: 0) {
                 IslandWings(state: st, ui: ui)
@@ -74,9 +80,12 @@ struct NotchIslandRoot: View {
             .frame(width: max(1, ui.contentWidth))
             .fixedSize(horizontal: false, vertical: true)
             .background(GeometryReader { Color.clear.preference(key: IslandHeightKey.self, value: $0.size.height) })
+            if ui.theme == .pixel { IslandScanlines() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .clipShape(shape)
+        .fontDesign(ui.theme.fontDesign)
+        .id(ui.theme)
         .onPreferenceChange(IslandHeightKey.self) { h in MainActor.assumeIsolated { act.height(h) } }
         .animation(ui.reduceMotion ? .easeInOut(duration: 0.15) : nil, value: ui.expanded)
     }
@@ -96,7 +105,7 @@ struct NotchIslandRoot: View {
             if ui.home {
                 // 空闲主页卡：上面派活（不带底部键位行），下面「最近刚忙完」（复用刚忙完页签那套，点一行原地接话）。
                 IslandDispatchPane(state: dispatch, ui: ui, act: act, compact: true)
-                Rectangle().fill(Theme.cardStroke).frame(height: 1).padding(.vertical, 9)
+                Rectangle().fill(Theme.cCardStroke).frame(height: 1).padding(.vertical, 9)
                 IslandRecentCard(state: st, ui: ui, act: act)
             } else {
             IslandTopTabs(
@@ -138,23 +147,17 @@ struct NotchIslandRoot: View {
         }
         .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.background))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.r(13), style: .continuous).fill(Theme.islandCardBackground))
+        .overlay(RoundedRectangle(cornerRadius: Theme.r(13), style: .continuous).strokeBorder(Theme.cCardStroke, lineWidth: 1))
         .padding(.horizontal, 6).padding(.bottom, 6)
         .transition(.opacity)
-    }
-
-    private func bodyFill(_ m: NotchIsland.Mode) -> AnyShapeStyle {
-        m == .decision ? AnyShapeStyle(LinearGradient(colors: [Theme.islandUrgentTop, Theme.islandUrgentBottom],
-                                                      startPoint: .top, endPoint: .bottom))
-                       : AnyShapeStyle(Theme.islandBlack)
     }
 
     private func edge(_ m: NotchIsland.Mode) -> Color {
         switch m {
         case .decision: return Theme.islandUrgentEdge
         case .unread: return Theme.islandUnreadEdge
-        default: return ui.isExternal || ui.expanded || ui.dropPreview != nil ? Theme.islandCapsuleEdge : .clear
+        default: return Theme.islandAlwaysEdged || ui.isExternal || ui.expanded || ui.dropPreview != nil ? Theme.islandCapsuleEdge : .clear
         }
     }
 }
@@ -168,11 +171,12 @@ struct IslandShape: InsettableShape {
 
     func path(in rect: CGRect) -> Path {
         let r = rect.insetBy(dx: inset, dy: inset)
+        let theme = IslandTheme.current
         if external {
-            let radius = expanded ? 18 : (banner ? 16 : min(13, r.height / 2))
+            let radius = theme == .pixel ? 0 : (expanded ? theme.shellRadius(expanded: true) : (banner ? 16 : min(13, r.height / 2)))
             return Path(roundedRect: r, cornerRadius: radius, style: .continuous)
         }
-        let radius: CGFloat = expanded ? 18 : 14
+        let radius = theme.shellRadius(expanded: expanded)
         return UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
             .path(in: r)
     }
@@ -186,9 +190,31 @@ struct IslandOrca: View {
     var body: some View {
         Canvas { ctx, sz in
             let box = CGRect(x: 0, y: -sz.height * 0.06, width: sz.width, height: sz.height)
-            var p = Path(OrcaShape.body(in: box))
-            p.addPath(Path(OrcaShape.eyePatch(in: box)))
-            ctx.fill(p, with: .color(Theme.islandInk), style: FillStyle(eoFill: true))
+            let body = OrcaShape.body(in: box), eye = OrcaShape.eyePatch(in: box)
+            if IslandTheme.current == .pixel {
+                // 像素终端：按 1.5pt 小方格采样剪影，画成像素小虎鲸。
+                let cell: CGFloat = 1.25, q = cell / 4
+                var p = Path()
+                var y = cell / 2
+                while y < sz.height {
+                    var x = cell / 2
+                    while x < sz.width {
+                        // 格子中心或四角附近任一点落在身体里就点亮（剪影更饱满）；眼斑按中心留空。
+                        let pts = [CGPoint(x: x, y: y), CGPoint(x: x - q, y: y - q), CGPoint(x: x + q, y: y - q),
+                                   CGPoint(x: x - q, y: y + q), CGPoint(x: x + q, y: y + q)]
+                        if pts.contains(where: { body.contains($0) }), !eye.contains(pts[0]) {
+                            p.addRect(CGRect(x: x - cell / 2, y: y - cell / 2, width: cell, height: cell))
+                        }
+                        x += cell
+                    }
+                    y += cell
+                }
+                ctx.fill(p, with: .color(Theme.islandInk))
+            } else {
+                var p = Path(body)
+                p.addPath(Path(eye))
+                ctx.fill(p, with: .color(Theme.islandInk), style: FillStyle(eoFill: true))
+            }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -254,7 +280,7 @@ struct IslandWings: View {
                 dot(Theme.islandRust)
                 title("等你拍板")
             case .unread:
-                Circle().strokeBorder(Theme.islandRust, lineWidth: 1.6).frame(width: 6.5, height: 6.5)
+                IslandDot().strokeBorder(Theme.islandRust, lineWidth: 1.6).frame(width: 6.5, height: 6.5)
                 title("未读回复")
             case .busy:
                 dot(Theme.islandGreen)
@@ -274,7 +300,7 @@ struct IslandWings: View {
                 title("等你拍板")
             case .unread:
                 IslandOrca()
-                Circle().strokeBorder(Theme.islandRust, lineWidth: 1.6).frame(width: 6.5, height: 6.5)
+                IslandDot().strokeBorder(Theme.islandRust, lineWidth: 1.6).frame(width: 6.5, height: 6.5)
                 title("\(max(state.unreadChatCount, 1)) 条未读")
             case .justDone:
                 IslandOrca()
@@ -294,7 +320,7 @@ struct IslandWings: View {
                 Text("键盘已接管 · Esc 收起")
                     .font(.system(size: 10)).foregroundStyle(Theme.islandInk2)
                     .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Theme.islandKbdPillFill))
+                    .background(RoundedRectangle(cornerRadius: Theme.r(5)).fill(Theme.islandKbdPillFill))
                     .fixedSize()
             } else {
                 sub("点输入框打字")
@@ -325,11 +351,11 @@ struct IslandWings: View {
         Text(IslandText.badge(i, total))
             .font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.islandBadgeInk)
             .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Capsule().fill(Theme.islandBadgeFill))
+            .background(IslandPill().fill(Theme.islandBadgeFill))
             .fixedSize()
     }
 
-    private func dot(_ c: Color) -> some View { Circle().fill(c).frame(width: 6.5, height: 6.5) }
+    private func dot(_ c: Color) -> some View { IslandDot().fill(c).frame(width: 6.5, height: 6.5) }
     private func title(_ s: String) -> some View {
         Text(s).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.islandInk).truncationMode(.tail)
     }
@@ -363,7 +389,7 @@ struct IslandBusyFlockView: View {
             }
             if !flock.items.isEmpty || flock.overflow > 0 {
                 Spacer().frame(width: IslandBusyFlock.dotGap)
-                Circle().fill(Theme.islandGreen)
+                IslandDot().fill(Theme.islandGreen)
                     .frame(width: IslandBusyFlock.dotSize, height: IslandBusyFlock.dotSize)
             }
         }

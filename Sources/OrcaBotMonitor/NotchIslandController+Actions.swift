@@ -273,3 +273,12 @@ extension NotchIslandController {
         }
     }
 }
+
+extension NotchIslandController {
+    /// 齿轮里换了「刘海主题」：窗口深浅色跟上，整张岛按新主题重建一次。
+    func applyTheme() {
+        panel?.appearance = IslandTheme.current.windowAppearance
+        ui.theme = IslandTheme.current
+        schedulePlace()
+    }
+}

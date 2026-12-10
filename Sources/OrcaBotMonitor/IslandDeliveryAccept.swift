@@ -120,7 +120,7 @@ struct IslandAcceptCardBody: View {
             } else if case .loading = content, !showStaticMediaLoading {
                 Text("正在读取全文…")
                     .font(.system(size: 11))
-                    .foregroundStyle(Theme.ink3)
+                    .foregroundStyle(Theme.cInk3)
             }
 
             if !bodyMarkdown.isEmpty {
@@ -166,10 +166,10 @@ struct IslandAcceptCardBody: View {
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.ink2)
+                        .foregroundStyle(Theme.cInk2)
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Theme.chipFill))
-                        .contentShape(Circle())
+                        .background(IslandDot().fill(Theme.chipFill))
+                        .contentShape(IslandDot())
                 }
                 .buttonStyle(.plain)
                 .help("放大看全文（可复制）")
@@ -178,14 +178,14 @@ struct IslandAcceptCardBody: View {
             }
         }
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous)
                 .fill(isUnread
-                    ? AnyShapeStyle(LinearGradient(colors: [Theme.rustCardTop, Theme.rustCardBottom], startPoint: .top, endPoint: .bottom))
+                    ? AnyShapeStyle(LinearGradient(colors: [Theme.cRustCardTop, Theme.cRustCardBottom], startPoint: .top, endPoint: .bottom))
                     : AnyShapeStyle(Theme.islandSurfaceFill))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(isUnread ? Theme.rustStroke : Theme.cardStroke, lineWidth: 1)
+            RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous)
+                .strokeBorder(isUnread ? Theme.cRustStroke : Theme.cCardStroke, lineWidth: 1)
         )
     }
 
@@ -265,13 +265,13 @@ struct IslandAcceptCardBody: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 9)
             .padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.islandInputFill))
+            .background(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).fill(Theme.islandInputFill))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(isFocused ? Theme.brand : Theme.islandButtonStroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous)
+                    .strokeBorder(isFocused ? Theme.cBrand : Theme.islandButtonStroke, lineWidth: 1)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous)
                     .strokeBorder(isFocused ? Theme.islandInputFocusRing : .clear, lineWidth: 2)
                     .padding(-1)
             )
@@ -290,25 +290,25 @@ struct IslandAcceptCardBody: View {
             HStack(spacing: 10) {
                 Text(prefix)
                     .font(.system(size: 12, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(Theme.cInk).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 Button("撤销") { act.undoReply(draftKey) }
-                    .buttonStyle(IslandOutlineButton(tint: Theme.rust))
+                    .buttonStyle(IslandOutlineButton(tint: Theme.cRust))
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.cardFill))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.rustStroke, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).fill(Theme.cCardFill))
+        .overlay(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).strokeBorder(Theme.cRustStroke, lineWidth: 1))
     }
 
     private var sendingBar: some View {
         Text("正在发给 \(target.botName)…")
-            .font(.system(size: 12)).foregroundStyle(Theme.ink2)
+            .font(.system(size: 12)).foregroundStyle(Theme.cInk2)
             .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.cardFill))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).fill(Theme.cCardFill))
+            .overlay(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).strokeBorder(Theme.cCardStroke, lineWidth: 1))
     }
 
     private func sentBar(_ label: String, isAcceptance: Bool) -> some View {
@@ -319,28 +319,28 @@ struct IslandAcceptCardBody: View {
         .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.islandApproveText)
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.islandApproveFill))
+        .background(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).fill(Theme.islandApproveFill))
     }
 
     private func errorBar(why: String, canRetry: Bool) -> some View {
         HStack(alignment: .center, spacing: 8) {
             Text(why)
                 .font(.system(size: 11.5))
-                .foregroundStyle(Theme.rust)
+                .foregroundStyle(Theme.cRust)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             if canRetry {
                 Button("重试") { act.retryReply(draftKey) }
-                    .buttonStyle(IslandSolidMiniButton(fill: Theme.rustButton))
+                    .buttonStyle(IslandSolidMiniButton(fill: Theme.cRustButton))
             } else {
                 Button("去 Orca 看 ↗") { act.open(target.jump) }
-                    .buttonStyle(IslandOutlineButton(tint: Theme.rust))
+                    .buttonStyle(IslandOutlineButton(tint: Theme.cRust))
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.islandErrorFill))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.rustStroke, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).fill(Theme.islandErrorFill))
+        .overlay(RoundedRectangle(cornerRadius: Theme.r(9), style: .continuous).strokeBorder(Theme.cRustStroke, lineWidth: 1))
     }
 }
 
@@ -355,15 +355,15 @@ private struct IslandAcceptApproveStyle: ButtonStyle {
             .foregroundStyle(Theme.islandApproveText)
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
                     .fill(Theme.islandApproveFill)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
                     .strokeBorder(hover ? Theme.islandApproveText : Theme.islandApproveStroke, lineWidth: 1)
             )
             .opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.38)
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous))
             .onHover { hover = $0 }
     }
 }
@@ -375,18 +375,18 @@ private struct IslandAcceptButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(active ? Theme.islandBrandText : Theme.ink)
+            .foregroundStyle(active ? Theme.islandBrandText : Theme.cInk)
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
                     .fill(active ? Theme.islandReworkActiveFill : (hover ? Theme.islandRowHoverFill : Theme.islandSurfaceFill))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(active || hover ? Theme.brand : Theme.islandButtonStroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous)
+                    .strokeBorder(active || hover ? Theme.cBrand : Theme.islandButtonStroke, lineWidth: 1)
             )
             .opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.38)
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.r(8), style: .continuous))
             .onHover { hover = $0 }
     }
 }

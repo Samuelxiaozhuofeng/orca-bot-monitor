@@ -12,12 +12,12 @@ struct IslandUnreadCard: View {
         let content = ui.unreadContent[IslandUIState.unreadKey(page)] ?? .loading(fallback: page.attention.summary)
         VStack(alignment: .leading, spacing: 7) {
             IslandCardHeader(resolved: ui.unreadResolved, act: act, trailingText: TimeText.ago(page.attention.updatedAt)) {
-                Text(page.attention.botName).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(page.attention.botName).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.cInk).lineLimit(1)
                 if page.attention.host.isRemote {
                     IslandVPSBadge()
                 }
                 Text("· \(page.attention.displayChatTitle)")
-                    .font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.tail)
+                    .font(.system(size: 12)).foregroundStyle(Theme.cInk2).lineLimit(1).truncationMode(.tail)
             }
 
             IslandAcceptCardBody(
@@ -48,9 +48,9 @@ struct IslandBusyCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Text("正在干活").font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink)
+                Text("正在干活").font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.cInk)
                 Text("· 点机器人原地追加（不直接给工人发）")
-                    .font(.system(size: 11.5)).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.tail)
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.cInk2).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 Button("打开 Orca ↗") { act.open(.appOnly) }.buttonStyle(IslandTextButton(primary: true))
             }
@@ -75,41 +75,41 @@ struct IslandBusyCard: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
-                        Text(b.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                        Text(b.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.cInk).lineLimit(1)
                         if b.isRemote { IslandVPSBadge() }
                         if !b.isLooseWorker && hasDraft && !isOpen {
                             Text("有草稿")
-                                .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.markdownLink)
+                                .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.cMarkdownLink)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Capsule().fill(Theme.islandDraftPillFill))
+                                .background(IslandPill().fill(Theme.islandDraftPillFill))
                         }
                     }
-                    Text(b.title).font(.system(size: 11.5)).foregroundStyle(Theme.ink2).lineLimit(2)
+                    Text(b.title).font(.system(size: 11.5)).foregroundStyle(Theme.cInk2).lineLimit(2)
                     if let activity = b.activity, !activity.isEmpty {
                         Text(activity)
-                            .font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
+                            .font(.system(size: 11.5)).foregroundStyle(Theme.cInk2)
                             .lineLimit(1).truncationMode(.tail)
                             .padding(.top, 1)
                     }
                     if let lastSaid = b.lastSaid, !lastSaid.isEmpty {
                         Text(lastSaid)
-                            .font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                            .font(.system(size: 11)).foregroundStyle(Theme.cInk3)
                             .lineLimit(1).truncationMode(.tail)
                     }
                     ForEach(Array(b.workers.prefix(3).enumerated()), id: \.offset) { _, w in
                         HStack(spacing: 0) {
-                            (Text(w.role).bold().foregroundColor(Theme.ink) + Text(" · " + w.title))
+                            (Text(w.role).bold().foregroundColor(Theme.cInk) + Text(" · " + w.title))
                                 .lineLimit(1).truncationMode(.tail)
                             if let action = w.action, !action.isEmpty {
                                 Text(" · " + action)
-                                    .foregroundStyle(Theme.ink3)
+                                    .foregroundStyle(Theme.cInk3)
                                     .lineLimit(1).truncationMode(.tail)
                                     .layoutPriority(1)
                             }
                         }
-                        .font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
+                        .font(.system(size: 11.5)).foregroundStyle(Theme.cInk2)
                         .padding(.leading, 10)
-                        .overlay(alignment: .leading) { Rectangle().fill(Theme.cardStroke).frame(width: 1.5) }
+                        .overlay(alignment: .leading) { Rectangle().fill(Theme.cCardStroke).frame(width: 1.5) }
                         .padding(.top, 4)
                     }
                 }
@@ -121,10 +121,10 @@ struct IslandBusyCard: View {
 
                 VStack(alignment: .trailing, spacing: 3) {
                     HStack(spacing: 4) {
-                        Circle().fill(Theme.green).frame(width: 6, height: 6)
+                        IslandDot().fill(Theme.cGreen).frame(width: 6, height: 6)
                         Text(IslandText.busyLong(b.minutes))
                             .font(.system(size: 11, weight: .medium)).monospacedDigit()
-                            .foregroundStyle(Theme.green)
+                            .foregroundStyle(Theme.cGreen)
                     }
                     Button("打开 ↗") { act.open(b.jump) }
                         .buttonStyle(IslandRowOpenButton())
@@ -145,10 +145,10 @@ struct IslandBusyCard: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(isOpen ? Theme.islandRowActiveFill : Theme.cardFill))
+        .background(RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous).fill(isOpen ? Theme.islandRowActiveFill : Theme.cCardFill))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(isOpen ? Theme.brand : Theme.cardStroke, lineWidth: 1)
+            RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous)
+                .strokeBorder(isOpen ? Theme.cBrand : Theme.cCardStroke, lineWidth: 1)
         )
     }
 }
@@ -173,12 +173,12 @@ struct IslandRecentCard: View {
         let isLoading: Bool = if case .loading = content { true } else { false }
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                Text(jd.name).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(jd.name).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.cInk).lineLimit(1)
                 if jd.isRemote { IslandVPSBadge() }
-                Text("· \(jd.chatTitle)").font(.system(size: 12)).foregroundStyle(Theme.ink2)
+                Text("· \(jd.chatTitle)").font(.system(size: 12)).foregroundStyle(Theme.cInk2)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
-                Text(jd.agoText.isEmpty ? "刚刚忙完" : jd.agoText).font(.system(size: 11)).foregroundStyle(Theme.ink3).fixedSize()
+                Text(jd.agoText.isEmpty ? "刚刚忙完" : jd.agoText).font(.system(size: 11)).foregroundStyle(Theme.cInk3).fixedSize()
             }
 
             IslandAcceptCardBody(
@@ -208,8 +208,8 @@ struct IslandRecentCard: View {
     private var recentListCard: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                Text("最近刚忙完").font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.ink)
-                Text("· 点一行可直接验收").font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
+                Text("最近刚忙完").font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.cInk)
+                Text("· 点一行可直接验收").font(.system(size: 11.5)).foregroundStyle(Theme.cInk2)
                 Spacer(minLength: 4)
                 Button("打开 Orca ↗") { act.open(.appOnly) }.buttonStyle(IslandTextButton(primary: true))
             }
@@ -219,7 +219,7 @@ struct IslandRecentCard: View {
                 recentRow(open)
                 if rows.count > 1 {
                     Text("另有 \(rows.count - 1) 条刚忙完，点「收起」回列表")
-                        .font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                        .font(.system(size: 11)).foregroundStyle(Theme.cInk3)
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
             } else {
@@ -246,12 +246,12 @@ struct IslandRecentCard: View {
                 let content = ui.recentContent[IslandUIState.recentKey(r)] ?? .loading(fallback: r.lastSaid)
                 let isLoading: Bool = if case .loading = content { true } else { false }
                 HStack(spacing: 6) {
-                    Text(r.name).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(r.name).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.cInk).lineLimit(1)
                     if r.isRemote { IslandVPSBadge() }
-                    Text("· \(r.chatTitle)").font(.system(size: 11.5)).foregroundStyle(Theme.ink2)
+                    Text("· \(r.chatTitle)").font(.system(size: 11.5)).foregroundStyle(Theme.cInk2)
                         .lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 4)
-                    Text(r.agoText).font(.system(size: 11)).foregroundStyle(Theme.ink3).fixedSize()
+                    Text(r.agoText).font(.system(size: 11)).foregroundStyle(Theme.cInk3).fixedSize()
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { act.toggleRecentRow(r.id) }
@@ -277,20 +277,20 @@ struct IslandRecentCard: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
-                            Text(r.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                            Text(r.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.cInk).lineLimit(1)
                             if r.isRemote { IslandVPSBadge() }
-                            Text("· \(r.chatTitle)").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                            Text("· \(r.chatTitle)").font(.system(size: 11)).foregroundStyle(Theme.cInk3)
                                 .lineLimit(1).truncationMode(.tail)
                             if hasDraft {
                                 Text("有草稿")
-                                    .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.markdownLink)
+                                    .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.cMarkdownLink)
                                     .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(Capsule().fill(Theme.islandDraftPillFill))
+                                    .background(IslandPill().fill(Theme.islandDraftPillFill))
                             }
                         }
                         if !r.lastSaid.isEmpty {
                             Text(Summary.oneLine(r.lastSaid, max: 120))
-                                .font(.system(size: 11.5)).foregroundStyle(Theme.ink2).lineLimit(2)
+                                .font(.system(size: 11.5)).foregroundStyle(Theme.cInk2).lineLimit(2)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,7 +298,7 @@ struct IslandRecentCard: View {
                     .onTapGesture { act.toggleRecentRow(r.id) }
 
                     VStack(alignment: .trailing, spacing: 3) {
-                        Text(r.agoText).font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                        Text(r.agoText).font(.system(size: 11)).foregroundStyle(Theme.cInk3)
                         Button("打开 ↗") { act.open(r.jump) }
                             .buttonStyle(IslandRowOpenButton())
                     }
@@ -308,10 +308,10 @@ struct IslandRecentCard: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(isOpen ? Theme.islandRowActiveFill : Theme.cardFill))
+        .background(RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous).fill(isOpen ? Theme.islandRowActiveFill : Theme.cCardFill))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(isOpen ? Theme.brand : Theme.cardStroke, lineWidth: 1)
+            RoundedRectangle(cornerRadius: Theme.r(10), style: .continuous)
+                .strokeBorder(isOpen ? Theme.cBrand : Theme.cCardStroke, lineWidth: 1)
         )
     }
 }
@@ -320,9 +320,9 @@ struct IslandVPSBadge: View {
     var body: some View {
         Text("VPS")
             .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Theme.ink2)
+            .foregroundStyle(Theme.cInk2)
             .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Theme.islandButtonStroke))
+            .background(RoundedRectangle(cornerRadius: Theme.r(4)).fill(Theme.islandButtonStroke))
     }
 }
 
@@ -331,9 +331,9 @@ struct IslandRowOpenButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(hover ? Theme.markdownLink : Theme.ink3)
+            .foregroundStyle(hover ? Theme.cMarkdownLink : Theme.cInk3)
             .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 5).fill(hover ? Theme.hover : .clear))
+            .background(RoundedRectangle(cornerRadius: Theme.r(5)).fill(hover ? Theme.cHover : .clear))
             .opacity(configuration.isPressed ? 0.6 : 1)
             .contentShape(Rectangle())
             .onHover { hover = $0 }

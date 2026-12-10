@@ -50,7 +50,7 @@ final class IslandReplyTextView: NSTextView {
         style.lineBreakMode = .byTruncatingTail
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font ?? IslandInputMetrics.font,
-            .foregroundColor: Theme.nsInk3,
+            .foregroundColor: Theme.nsCInk3,
             .paragraphStyle: style,
         ]
         (placeholder as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
@@ -118,8 +118,8 @@ final class IslandReplyScrollView: NSScrollView {
         tv.allowsUndo = true
         tv.drawsBackground = false
         tv.font = IslandInputMetrics.font
-        tv.textColor = Theme.nsInk
-        tv.insertionPointColor = Theme.nsBrand
+        tv.textColor = Theme.nsCInk
+        tv.insertionPointColor = Theme.nsCBrand
         tv.isHorizontallyResizable = false
         tv.isVerticallyResizable = true
         tv.autoresizingMask = [.width]
@@ -129,7 +129,7 @@ final class IslandReplyScrollView: NSScrollView {
         tv.isAutomaticTextReplacementEnabled = false
         tv.typingAttributes = [
             .font: IslandInputMetrics.font,
-            .foregroundColor: Theme.nsInk,
+            .foregroundColor: Theme.nsCInk,
         ]
         self.textView = tv
 
