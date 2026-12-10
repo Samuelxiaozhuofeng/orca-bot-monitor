@@ -30,6 +30,7 @@ struct IslandViewActions {
     func submitAcceptQuick(_ target: IslandReplyTarget, _ text: String) { _ = c?.submitAcceptQuick(target, text: text) }
     func submitAcceptComposer(_ target: IslandReplyTarget) { _ = c?.submitAcceptComposer(target) }
     func openQuickLook(_ paths: [String], _ index: Int) { _ = c?.openQuickLook(paths: paths, startAt: index) }
+    func openReader(title: String, markdown: String) { IslandReaderWindow.shared.show(title: title, markdown: markdown) }
     func undoReply(_ key: String) { c?.undoReply(key) }
     func retryReply(_ key: String) { c?.retryReply(key) }
     func height(_ h: CGFloat) { c?.contentHeightChanged(h) }

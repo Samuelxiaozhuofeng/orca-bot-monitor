@@ -454,9 +454,9 @@ struct DeliveryAcceptTests {
         #expect(!c.handleSpaceKey(), "输入框聚焦时空格不能拦截，要让主人正常打空格")
     }
 
-    // MARK: 5. 展开卡总高 ≤ 340pt（所有叠加态）
+    // MARK: 5. 展开卡总高不超出阅读预算（所有叠加态；长回复随屏幕变高，2026-12-09 主人拍板）
 
-    @Test("翻车点 3：默认态、展开「要返工」多行输入框、倒数条、失败横幅、3 张图 + 长正文叠加全部 ≤ 340pt")
+    @Test("翻车点 3：默认态、展开「要返工」多行输入框、倒数条、失败横幅、3 张图 + 长正文叠加全部不超出阅读预算")
     func expandedHeightStaysWithin340ptAcrossAllCombinations() async {
         let p1 = makeTempPNG("h1")
         let p2 = makeTempPNG("h2")
@@ -476,6 +476,7 @@ struct DeliveryAcceptTests {
         let longText = (1...12).map { "第 \($0) 段交付说明：已完成刘海动态岛的视觉精修与深浅色对比测试。" }.joined(separator: "\n\n")
         c.ui.unreadContent[IslandUIState.unreadKey(page)] = .loaded(longText + "\n\n![1](\(p1)) ![2](\(p2)) ![3](\(p3))")
 
+        let cap = c.ui.readingBudget + 100
         @MainActor func measureWindowHeight() async -> CGFloat {
             _ = c.snapshot()
             await acceptPause(0.05)
@@ -484,18 +485,18 @@ struct DeliveryAcceptTests {
 
         // 1. 默认态（3 张图 + 长正文）
         let hDefault = await measureWindowHeight()
-        #expect(hDefault > 120 && hDefault <= 340, "默认态高度 \(hDefault) 须 ≤ 340pt")
+        #expect(hDefault > 120 && hDefault <= cap, "默认态高度 \(hDefault) 须 ≤ 阅读预算 \(cap)")
 
         // 2. 展开「要返工」1 行与 4 行多行输入框（+ 3 张图 + 长正文）
         let target = IslandReplyTarget.forUnread(page)
         c.setAcceptMode(.rework, for: target)
         c.updateReplyDraft("第一行修改意见", for: target.draftKey)
         let hRework1 = await measureWindowHeight()
-        #expect(hRework1 <= 340, "要返工 1 行高度 \(hRework1) 须 ≤ 340pt")
+        #expect(hRework1 <= cap, "要返工 1 行高度 \(hRework1) 须 ≤ 阅读预算 \(cap)")
 
         c.updateReplyDraft("第 1 行问题\n第 2 行问题\n第 3 行问题\n第 4 行问题", for: target.draftKey)
         let hRework4 = await measureWindowHeight()
-        #expect(hRework4 <= 340, "要返工 4 行多行高度 \(hRework4) 须 ≤ 340pt")
+        #expect(hRework4 <= cap, "要返工 4 行多行高度 \(hRework4) 须 ≤ 阅读预算 \(cap)")
 
         // 3. 失败横幅 + 多行输入框 + 3 张图 + 长正文
         c.ui.replySends[target.draftKey] = IslandSendEntry(
@@ -504,13 +505,13 @@ struct DeliveryAcceptTests {
             isAcceptance: true
         )
         let hFailed = await measureWindowHeight()
-        #expect(hFailed <= 340, "失败横幅 + 多行 + 3 图高度 \(hFailed) 须 ≤ 340pt")
+        #expect(hFailed <= cap, "失败横幅 + 多行 + 3 图高度 \(hFailed) 须 ≤ 阅读预算 \(cap)")
 
         // 4. 倒数条 + 3 张图 + 长正文
         c.ui.replySends[target.draftKey] = nil
         #expect(c.submitAcceptQuick(target, text: "通过"))
         let hCounting = await measureWindowHeight()
-        #expect(hCounting <= 340, "倒数条高度 \(hCounting) 须 ≤ 340pt")
+        #expect(hCounting <= cap, "倒数条高度 \(hCounting) 须 ≤ 阅读预算 \(cap)")
         c.undoReply(target.draftKey)
 
         // 5. 刚忙完列表展开其中一行（含 3 条列表）

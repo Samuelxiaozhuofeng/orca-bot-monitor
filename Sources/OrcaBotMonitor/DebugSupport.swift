@@ -207,6 +207,8 @@ extension AppDelegate {
                     rep = store.preview.snapshot()
                 } else if target == "island" {
                     rep = Self.islandShot(store)
+                } else if target == "reader" {
+                    rep = IslandReaderWindow.shared.snapshot()
                 } else if target == "smart-filter" {
                     rep = store.smartFilterWindow.snapshot()
                 } else if hoverCard, let previewRep = store.preview.snapshot(),

@@ -74,7 +74,7 @@ extension AppDelegate {
             c?.setExpanded(true)
             if let label = c?.ui.page?.decision?.options.first?.label { c?.choose(label) }
         case "accept-unread-one", "accept-unread-multi", "accept-missing",
-             "accept-recent-loading", "accept-rework", "accept-countdown":
+             "accept-recent-loading", "accept-rework", "accept-countdown", "accept-long":
             Self.acceptPose(pose, store: store)
         default: Self.dispatchPose(pose, store: store)
         }
@@ -384,6 +384,13 @@ extension AppDelegate {
             c.ui.unreadContent[key] = .loaded("""
             刘海动态岛的浅色、深色以及外接屏胶囊降级态都调好了，五张对比截图附在下面：\n`\(shots[0])` `\(shots[1])` `\(shots[2])` `\(shots[3])` `\(shots[4])`
             """)
+        case "accept-long":
+            let long = (1...14).map { "\($0). 第 \($0) 段交付说明：已完成刘海动态岛的视觉精修、深浅色对比测试与外接屏胶囊降级态检查。" }.joined(separator: "\n\n")
+            c.ui.unreadContent[key] = .loaded("## 交付报告\n\n" + long)
+            if CommandLine.arguments.contains("--debug-reader") {
+                IslandReaderWindow.shared.show(title: "\(page.attention.botName) · \(page.attention.displayChatTitle)",
+                                               markdown: "## 交付报告\n\n" + long, offscreen: true)
+            }
         case "accept-missing":
             let missing1 = "/tmp/orca-accept-missing-\(UUID().uuidString)-1.png"
             let missing2 = "/tmp/orca-accept-missing-\(UUID().uuidString)-2.png"

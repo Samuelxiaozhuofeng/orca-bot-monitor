@@ -16,7 +16,8 @@ struct IslandAcceptCardBody: View {
     let content: AttentionPreviewModel.Content
     let isUnread: Bool
     var showStaticMediaLoading: Bool = false
-    var maxCardBudget: CGFloat = 244
+    /// 卡片高度预算；不传时按屏幕高度给（长回复卡片自动变高，见 IslandUIState.readingBudget）。
+    var maxCardBudget: CGFloat? = nil
     var fixedChromeInCard: CGFloat = 56
     @ObservedObject var ui: IslandUIState
     let act: IslandViewActions
@@ -84,7 +85,7 @@ struct IslandAcceptCardBody: View {
     }
 
     private var deliverBoxBudget: CGFloat {
-        max(30, maxCardBudget - fixedChromeInCard - actionBudgetHeight)
+        max(30, (maxCardBudget ?? ui.readingBudget) - fixedChromeInCard - actionBudgetHeight)
     }
 
     private var mediaHeightWithGap: CGFloat {
@@ -94,7 +95,7 @@ struct IslandAcceptCardBody: View {
     }
 
     private var textMaxHeight: CGFloat {
-        max(22, min(92, deliverBoxBudget - 16 - mediaHeightWithGap))
+        max(22, deliverBoxBudget - 16 - mediaHeightWithGap)
     }
 
     private var needsOuterBoxScroll: Bool {
@@ -154,9 +155,28 @@ struct IslandAcceptCardBody: View {
                 boxContent
             }
         }
+        .padding(.trailing, bodyMarkdown.isEmpty ? 0 : 14)
         .padding(.horizontal, 11)
         .padding(.vertical, needsOuterBoxScroll ? 6 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .topTrailing) {
+            if !bodyMarkdown.isEmpty {
+                Button {
+                    act.openReader(title: "\(target.botName) · \(target.chatTitle)", markdown: bodyMarkdown)
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.ink2)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Theme.chipFill))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("放大看全文（可复制）")
+                .accessibilityLabel("放大看全文")
+                .padding(4)
+            }
+        }
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(isUnread

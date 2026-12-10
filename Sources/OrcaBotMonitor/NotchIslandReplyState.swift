@@ -72,6 +72,16 @@ final class IslandUIState: ObservableObject {
     @Published var mode: NotchIsland.Mode = .hidden
     @Published var screen: IslandGeometry.Screen = .external(.zero)
     @Published var contentWidth: CGFloat = 0
+    /// 未读 / 刚忙完单卡的高度预算：长回复时卡片随内容变高，最多约到屏幕高度六成（短回复照旧紧凑）。
+    var readingBudget: CGFloat { Self.readingBudget(screen) }
+    static func readingBudget(_ screen: IslandGeometry.Screen) -> CGFloat {
+        let h: CGFloat
+        switch screen {
+        case .notch(let r, _): h = r.maxY
+        case .external(let s): h = s.height
+        }
+        return max(244, min(640, floor(h * 0.6) - 120))
+    }
     @Published var reduceMotion = false
     /// 空闲时呼出的主页卡（上派活、下最近刚忙完）；只在岛本身没内容时出现。
     @Published var home = false
