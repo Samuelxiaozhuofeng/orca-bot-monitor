@@ -284,18 +284,26 @@ struct QuickDispatchTests {
     func autoCloseOnlyOwn() async {
         let m = model()
         m.load(bots)
-        m.autoCloseDelay = 0.3
+        let clk = ManualClock()
+        m.clock = clk.clock
+        m.autoCloseDelay = 5
         var closes = 0
         m.onAutoClose = { closes += 1 }
         let spy = Spy()
         m.text = "第一条"
         _ = await m.send(using: spy.send)
-        await wait(0.15)
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 2.5)
         m.text = "第二条"
         _ = await m.send(using: spy.send)
-        await wait(0.2)            // 第一条的 0.3 秒到了
+        #expect(await eventually { clk.sleepers == 2 })
+        clk.advance(by: 3)                 // 第一条的 5 秒到了
+        #expect(await eventually { clk.sleepers == 1 })
+        await settle()
         #expect(closes == 0)
-        await wait(0.2)            // 第二条的到了
+        clk.advance(by: 2.5)               // 第二条的到了
+        #expect(await eventually { closes == 1 })
+        await settle()
         #expect(closes == 1)
     }
 

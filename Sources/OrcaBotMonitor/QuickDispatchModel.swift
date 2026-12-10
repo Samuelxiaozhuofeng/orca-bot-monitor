@@ -77,6 +77,8 @@ final class QuickDispatchModel: ObservableObject {
     @Published var quoteMaxBodyHeight: CGFloat = 150
     /// 发完提示停留多久后自动收起小窗；只收起属于自己的那条提示。
     var autoCloseDelay: TimeInterval = 5
+    /// 自动收起计时用的时钟（测试里换成可手动推进的假钟）。
+    var clock: TimerClock = .live
     var onAutoClose: (() -> Void)?
     /// 每次换 bot 加一；晚到的对话一览只认最新那一次，免得显示到别的 bot 头上。
     private var chatRequest = 0
@@ -337,8 +339,8 @@ final class QuickDispatchModel: ObservableObject {
     /// 回执不对劲（warning）的提示不自动关，留给主人看。
     private func scheduleAutoClose(_ id: Int) {
         let delay = autoCloseDelay, before = activity
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        Task { [weak self, clock] in
+            await clock.sleep(delay)
             guard let self, case .sent(let s) = self.phase, s.id == id else { return }
             if self.activity != before || s.warning != nil {
                 if s.warning == nil { self.phase = .editing }

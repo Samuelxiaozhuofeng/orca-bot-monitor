@@ -2,6 +2,14 @@
 # 公共打包逻辑：Release 构建 → 组装 .app（图标 + Info.plist）→ ad-hoc 签名。
 # 用法：scripts/bundle-app.sh <目标 .app 路径> [版本号，默认 0.1.2]
 set -euo pipefail
+# 防卡死 + 防顶爆 CPU：整个脚本排队拿 Mac 全机锁 /tmp/orca-mac-heavy.lock（最多等 HEAVY_LOCK_WAIT 秒，默认 1800，
+# 等不到退出码 75），并限时 BUILD_TIMEOUT 秒（默认 1200，超时整组进程退净后才退出并放锁，退出码 124，见 run-with-timeout.py）。被其它已持锁脚本调用时不重复排队。
+if [[ -z "${ORCA_HEAVY_LOCK_HELD:-}" ]]; then
+  export ORCA_HEAVY_LOCK_HELD=1
+  echo "▶ 排队等 Mac 全机锁（其他重任务跑完才开始）…" >&2
+  exec /usr/bin/lockf -k -t "${HEAVY_LOCK_WAIT:-1800}" /tmp/orca-mac-heavy.lock \
+    /usr/bin/python3 "${0:A:h}/run-with-timeout.py" "${BUILD_TIMEOUT:-1200}" "${0:A}" "$@"
+fi
 cd "$(dirname "$0")/.."
 
 APP_NAME="Orca Bot 监控"
@@ -56,5 +64,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# 本机 ad-hoc 自签名（固定 designated requirement，确保通知授权与开机自启稳定）
-codesign --force --deep -s - -r="designated => identifier \"$BUNDLE_ID\"" "$APP"
+# 签名：显式给了 SIGN_IDENTITY 就用它；否则本机钥匙串里有固定自签名证书「Orca Bot Monitor Local」时自动用它
+# （签名身份跨重装不变，免得每次重装都弹钥匙串框）；都没有就照旧 ad-hoc 自签名（固定 designated requirement，
+# 确保通知授权与开机自启稳定），开源用户零影响。
+LOCAL_CERT="Orca Bot Monitor Local"
+IDENTITY="${SIGN_IDENTITY:-}"
+if [[ -z "$IDENTITY" ]]; then
+  IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+    | awk -v n="\"$LOCAL_CERT\"" 'index($0, n) { print $2; exit }')"
+  [[ -n "$IDENTITY" ]] && echo "▶ 用本机固定证书「$LOCAL_CERT」签名"
+fi
+if [[ -z "$IDENTITY" || "$IDENTITY" == "-" ]]; then
+  codesign --force --deep -s - -r="designated => identifier \"$BUNDLE_ID\"" "$APP"
+else
+  codesign --force --deep -s "$IDENTITY" "$APP"
+  codesign --verify --strict --deep "$APP"
+  echo "▶ 签名校验通过：$(codesign -dr - "$APP" 2>&1 | grep designated)"
+fi
