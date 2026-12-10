@@ -73,32 +73,45 @@ struct NotchIslandHotZoneTests {
     @Test("停够 180ms 才呼出一次；一直停着也不会再呼出")
     func dwellFiresOnce() async {
         let (z, count) = makeZone()
+        let clk = ManualClock()
+        z.sleep = clk.clock.sleep
+        #expect(z.dwell == 0.18)
         z.start()
         z.pointerEntered()
-        await spin(0.09)
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 0.17)
+        await settle()
         #expect(count() == 0, "不到 180ms 不呼出")
-        let end = Date().addingTimeInterval(2)
-        while count() == 0 && Date() < end { await spin(0.02) }
-        #expect(count() == 1)
+        clk.advance(by: 0.01)
+        #expect(await eventually { count() == 1 })
         z.pointerEntered()   // 同一次停留里重复的进入事件
-        await spin(0.3)
+        await settle()
+        #expect(clk.sleepers == 0, "同一次停留不再起新的停留等待")
+        clk.advance(by: 5)
+        await settle()
         #expect(count() == 1, "同一次停留只呼出一次")
         #expect(!z.hasPendingDwell)
         z.pointerExited(); z.pointerEntered()
-        await spin(0.4)
-        #expect(count() == 2, "离开再进来算新的一次")
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 0.18)
+        #expect(await eventually { count() == 2 }, "离开再进来算新的一次")
         z.stop()
     }
 
     @Test("一掠而过（180ms 内离开）不呼出，且不留挂着的任务")
     func swipeDoesNotFire() async {
         let (z, count) = makeZone()
+        let clk = ManualClock()
+        z.sleep = clk.clock.sleep
         z.start()
         z.pointerEntered()
-        await spin(0.06)
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 0.06)
         z.pointerExited()
         #expect(!z.hasPendingDwell)
-        await spin(0.4)
+        #expect(await eventually { clk.sleepers == 0 }, "离开后停留等待必须取消")
+        clk.advance(by: 5)
+        await settle()
         #expect(count() == 0)
         z.stop()
     }
@@ -116,9 +129,7 @@ struct NotchIslandHotZoneTests {
         let enter = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
                                                         windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         view.mouseEntered(with: enter)
-        let end = Date().addingTimeInterval(2)
-        while count() == 0 && Date() < end { await spin(0.02) }
-        #expect(count() == 1)
+        #expect(await eventually { count() == 1 })
         z.stop()
     }
 

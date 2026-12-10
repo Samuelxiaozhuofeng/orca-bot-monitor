@@ -11,7 +11,7 @@ private func acceptPause(_ s: TimeInterval) async {
 }
 
 @MainActor
-private func acceptWaitFor(_ timeout: TimeInterval = 4, _ cond: () -> Bool) async {
+private func acceptWaitFor(_ timeout: TimeInterval = 10, _ cond: () -> Bool) async {
     let end = Date().addingTimeInterval(timeout)
     while !cond() && Date() < end { await acceptPause(0.02) }
 }
@@ -25,8 +25,11 @@ struct DeliveryAcceptTests {
         frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
         safeTop: 32, leftAreaWidth: 680, rightAreaWidth: 680
     )
+    /// 岛的悬停展开 / 收起用假钟：不推进就永远不会「自己收起」，整套并行跑时也不会在测到一半时被收走。
+    let clock = ManualClock()
 
-    final class Spy {
+    @MainActor final class Spy {
+        nonisolated init() {}
         var calls: [DispatchRequest] = []
         var results: [Result<DispatchReceipt, DispatchFailure>] = []
         func send(_ r: DispatchRequest) async -> Result<DispatchReceipt, DispatchFailure> {
@@ -45,6 +48,23 @@ struct DeliveryAcceptTests {
         func run(_ args: [String], timeout: TimeInterval) async throws -> Data {
             lock.withLock { _calls.append(args) }
             return try await handler(args)
+        }
+    }
+
+    /// 把假读取挂起、由测试按名字放行；挂起与放行都上锁（读取在后台线程挂起，测试在主线程放行）。
+    final class Parked: @unchecked Sendable {
+        private let lock = NSLock()
+        private var conts: [String: CheckedContinuation<Data, Never>] = [:]
+        func park(_ name: String) async -> Data {
+            await withCheckedContinuation { c in lock.withLock { conts[name] = c } }
+        }
+        func isParked(_ name: String) -> Bool { lock.withLock { conts[name] != nil } }
+        var names: [String] { lock.withLock { Array(conts.keys) } }
+        @discardableResult
+        func release(_ name: String, _ data: Data) -> Bool {
+            let c = lock.withLock { conts.removeValue(forKey: name) }
+            c?.resume(returning: data)
+            return c != nil
         }
     }
 
@@ -67,6 +87,7 @@ struct DeliveryAcceptTests {
         c.replyLinger = linger
         c.hoverInDelay = 0.05
         c.hoverOutDelay = 0.1
+        c.clock = clock.clock
         c.screenOverride = protoScreen
         c.start(offscreen: true)
         return (c, spy, reader)
@@ -142,7 +163,7 @@ struct DeliveryAcceptTests {
     // MARK: 1. 三按钮话术、不踩草稿、冻结目标、连点撤销与无会话拦住
 
     @Test("翻车点 1：三按钮发出对应话术、不覆盖/不清空已有草稿、倒数中刷新/翻页不换目标、连点撤销不多发")
-    func quickButtonsPreserveDraftFreezeTargetAndDeduplicate() async {
+    func quickButtonsPreserveDraftFreezeTargetAndDeduplicate() async throws {
         let (c, spy, _) = makeController(undo: 0.25, linger: 0.05)
         var marked: [String] = []
         c.actions.markRead = { marked.append($0.id) }
@@ -170,8 +191,9 @@ struct DeliveryAcceptTests {
         c.next()
         #expect(c.ui.unreadResolved.page?.attention.botName == "乙")
         push(c, bots: [u2])
-        await acceptWaitFor { spy.calls.count == 1 }
-        await acceptPause(0.15)
+        // 等发完并停留结束（已按本机标已读），不靠固定时长踩点
+        await acceptWaitFor { spy.calls.count == 1 && !marked.isEmpty }
+        try #require(spy.calls.count == 1)
         #expect(spy.calls[0].message == "通过")
         #expect(spy.calls[0].destination == .chat(id: "chat-1", title: "交付验收"))
         #expect(c.ui.drafts[t1.draftKey] == "还有一点小想法", "固定话术绝不能覆盖或清空主人已写草稿")
@@ -181,12 +203,13 @@ struct DeliveryAcceptTests {
         let t2 = IslandReplyTarget.forUnread(c.ui.unreadResolved.page!)
         #expect(c.submitAcceptQuick(t2, text: "可以合并"))
         await acceptWaitFor { spy.calls.count == 2 }
+        try #require(spy.calls.count == 2)
         #expect(spy.calls[1].message == "可以合并")
         #expect(spy.calls[1].destination == .chat(id: "chat-2", title: "交付验收"))
     }
 
     @Test("翻车点 1：「要返工」发出带前缀的话、失败与撤销保留不带前缀的原话，固定话术失败也不踩草稿")
-    func reworkPrefixAndFailurePreservesOriginalDraft() async {
+    func reworkPrefixAndFailurePreservesOriginalDraft() async throws {
         let (c, spy, _) = makeController(undo: 0.05, linger: 0.05)
         push(c, bots: [unreadBot("甲", sid: "chat-rw")])
         c.setExpanded(true)
@@ -202,7 +225,9 @@ struct DeliveryAcceptTests {
         // 点重试发出的是「通过」，仍不踩草稿
         spy.results = [.success(DispatchReceipt(chatId: "chat-rw"))]
         c.retryReply(target.draftKey)
-        await acceptWaitFor { spy.calls.count == 2 }
+        // 发送器收到 ≠ 发送结束：还要等这一发离开「发送中」，否则紧接着的提交会被当成连点拦掉
+        await acceptWaitFor { spy.calls.count == 2 && c.ui.replySends[target.draftKey]?.isInFlight != true }
+        try #require(spy.calls.count == 2)
         #expect(spy.calls[1].message == "通过")
         #expect(c.ui.drafts[target.draftKey] == "半截草稿")
 
@@ -212,6 +237,7 @@ struct DeliveryAcceptTests {
         spy.results = [.failure(DispatchFailure(why: "没发：服务忙", uncertain: false))]
         #expect(c.submitAcceptComposer(target))
         await acceptWaitFor { spy.calls.count == 3 }
+        try #require(spy.calls.count == 3)
         #expect(spy.calls[2].message == "要返工：圆角改 12px")
         await acceptWaitFor { if case .failed? = c.ui.replySends[target.draftKey]?.phase { return true }; return false }
         #expect(c.ui.drafts[target.draftKey] == "圆角改 12px", "失败后输入框仍保留主人原话，不重复叠前缀")
@@ -219,6 +245,7 @@ struct DeliveryAcceptTests {
         spy.results = [.success(DispatchReceipt(chatId: "chat-rw"))]
         c.retryReply(target.draftKey)
         await acceptWaitFor { spy.calls.count == 4 && c.ui.drafts[target.draftKey] == nil }
+        try #require(spy.calls.count == 4)
         #expect(spy.calls[3].message == "要返工：圆角改 12px")
         #expect(c.ui.drafts[target.draftKey] == nil)
     }
@@ -248,21 +275,16 @@ struct DeliveryAcceptTests {
     // MARK: 2. 刚忙完按需读全文四态 & 未读/刚忙完互不取消
 
     @Test("翻车点 3：刚忙完展开才按需读全文（未展开零读取、读完有图/无图/失败三态、缓存命中、与未读读取互不取消）")
-    func recentOnDemandReadStatesAndNonCancellation() async {
+    func recentOnDemandReadStatesAndNonCancellation() async throws {
         let reader = MockReader()
         let shot = makeTempPNG("recent-shot")
         defer { try? FileManager.default.removeItem(atPath: shot) }
 
-        var releaseRecent: CheckedContinuation<Data, Never>?
-        var releaseUnread: CheckedContinuation<Data, Never>?
+        let parked = Parked()
         reader.handler = { args in
             let sid = args.first { $0.hasPrefix("--id=orca_session_id:") } ?? ""
-            if sid.contains("chat-rec-1") {
-                return await withCheckedContinuation { releaseRecent = $0 }
-            }
-            if sid.contains("chat-unr-1") {
-                return await withCheckedContinuation { releaseUnread = $0 }
-            }
+            if sid.contains("chat-rec-1") { return await parked.park("recent") }
+            if sid.contains("chat-unr-1") { return await parked.park("unread") }
             if sid.contains("chat-rec-fail") {
                 throw CLIError.timedOut(5)
             }
@@ -295,9 +317,8 @@ struct DeliveryAcceptTests {
         #expect(renderedTexts(IslandRecentCard(state: c.model.state, ui: c.ui, act: IslandViewActions(c))).contains("前600字摘要"))
 
         let imgPayload = Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"交付完成 ![图](\#(shot))"}]}}"#.utf8)
-        await acceptWaitFor { releaseRecent != nil }
-        let firstCont = releaseRecent; releaseRecent = nil
-        firstCont?.resume(returning: imgPayload)
+        await acceptWaitFor { parked.isParked("recent") }
+        #expect(parked.release("recent", imgPayload))
         await acceptWaitFor {
             if case .loaded(let t)? = c.recentContent(for: c.model.state.recent[0]) { return t.contains(shot) }
             return false
@@ -341,15 +362,21 @@ struct DeliveryAcceptTests {
         var rNewWithNewTs = rNew
         rNewWithNewTs.lastActivity = Date().addingTimeInterval(30)
         push(c, bots: [u, rNewWithNewTs])
+        // 同一台机器的读取排队：谁先拿到队头不确定，按「谁先挂起就先放谁」依次放行，不赌两个任务的先后
+        let payloads = [
+            "unread": Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"未读全文"}]}}"#.utf8),
+            "recent": Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"刚忙完全文"}]}}"#.utf8),
+        ]
         c.loadUnread(c.ui.unreadResolved.page!)
         c.loadRecent(c.model.state.recent[0])
-        await acceptWaitFor { releaseUnread != nil }
-        #expect(c.loadTask != nil && c.recentLoadTask != nil, "未读与刚忙完各自的读取任务绝不能互相取消")
-        let uCont = releaseUnread; releaseUnread = nil
-        uCont?.resume(returning: Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"未读全文"}]}}"#.utf8))
-        await acceptWaitFor { releaseRecent != nil }
-        let rCont = releaseRecent; releaseRecent = nil
-        rCont?.resume(returning: Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"刚忙完全文"}]}}"#.utf8))
+        await acceptWaitFor { parked.names.count == 1 }
+        let first = try #require(parked.names.first)
+        #expect(c.loadTask != nil && c.recentLoadTask != nil, "未读与刚忙完各自的读取任务必须同时在途、绝不能互相取消")
+        #expect(parked.release(first, payloads[first]!))
+        let second = first == "unread" ? "recent" : "unread"
+        await acceptWaitFor { parked.isParked(second) }
+        #expect(c.loadTask != nil || c.recentLoadTask != nil, "排在后面的读取不能被先完成的那个取消")
+        #expect(parked.release(second, payloads[second]!), "排在后面的读取必须照样起来，不能被取消")
         await acceptWaitFor { c.loadTask == nil && c.recentLoadTask == nil }
         if case .loaded(let ut)? = c.unreadContent(for: c.ui.unreadResolved.page!) { #expect(ut == "未读全文") } else { Issue.record("未读读取应完成") }
         if case .loaded(let rt)? = c.recentContent(for: c.model.state.recent[0]) { #expect(rt == "刚忙完全文") } else { Issue.record("刚忙完读取应完成") }
@@ -409,20 +436,26 @@ struct DeliveryAcceptTests {
         #expect(c.quickLook.urls.map(\.path) == [p1, p2])
         #expect(c.quickLook.startIndex == 1)
 
-        // 模拟弹出期间鼠标移出 + 超过 280ms → 岛必须保持展开
+        // 模拟弹出期间鼠标移出 + 远超收起延时 → 岛必须保持展开
         c.pointerExited()
-        await acceptPause(0.25)
+        await settle()
+        clock.advance(by: 1)
+        await settle()
         #expect(c.ui.expanded, "快速查看开着期间，移开鼠标绝不能收起岛")
 
         // 关闭预览后（含切到别的应用结束预览控制）：鼠标停在岛上则继续展开可点三按钮；移走则正常收起
         c.pointerEntered()
         c.closeQuickLook()
-        await acceptPause(0.2)
+        await settle()
+        clock.advance(by: 1)
+        await settle()
         #expect(!c.quickLook.isOpen && !c.isHeldOpen)
         #expect(c.ui.expanded, "关掉预览且鼠标在岛上时保持展开，方便直接点三按钮")
 
         // 验证扣住标志确实已放掉：鼠标移开 → 超过 hoverOutDelay 后收起
         c.pointerExited()
+        await acceptWaitFor { clock.sleepers >= 1 }
+        clock.advance(by: 0.1)
         await acceptWaitFor { !c.ui.expanded }
         #expect(!c.ui.expanded, "预览关闭后扣住标志必须放掉，不能让岛永远不收")
 
@@ -438,6 +471,8 @@ struct DeliveryAcceptTests {
         }
         #expect(!c.quickLook.isOpen && !c.isHeldOpen)
         c.pointerExited()
+        await acceptWaitFor { clock.sleepers >= 1 }
+        clock.advance(by: 0.1)
         await acceptWaitFor { !c.ui.expanded }
         #expect(!c.ui.expanded, "endControl 关闭后必须放掉扣住并触发收起")
 
@@ -595,21 +630,12 @@ struct DeliveryAcceptTests {
 
     @Test("审查回归 2：刚忙完列表行展开甲未返回就点乙再点回甲，乙甲先后返回后甲正常显示全文")
     func recentRowSwitchBackReloadsInsteadOfStuckLoading() async {
-        var releaseA: CheckedContinuation<Data, Error>?
-        var releaseB: CheckedContinuation<Data, Error>?
+        let parked = Parked()
         let reader = MockReader()
         reader.handler = { args in
             let sid = args.first(where: { $0.hasPrefix("--id=") }) ?? ""
-            if sid.contains("chat-ra") {
-                return try await withCheckedThrowingContinuation { cont in
-                    releaseA = cont
-                }
-            }
-            if sid.contains("chat-rb") {
-                return try await withCheckedThrowingContinuation { cont in
-                    releaseB = cont
-                }
-            }
+            if sid.contains("chat-ra") { return await parked.park("A") }
+            if sid.contains("chat-rb") { return await parked.park("B") }
             return Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"默认"}]}}"#.utf8)
         }
 
@@ -631,14 +657,14 @@ struct DeliveryAcceptTests {
 
         // 展开甲（未返回）→ 点乙（未返回）→ 再点回甲
         c.toggleRecentRow(rA.id)
-        await acceptWaitFor { releaseA != nil }
+        await acceptWaitFor { parked.isParked("A") }
         c.toggleRecentRow(rB.id)
-        await acceptWaitFor { releaseB != nil }
+        await acceptWaitFor { parked.isParked("B") }
         c.toggleRecentRow(rA.id)
 
         // 乙先返回、甲后返回
-        releaseB?.resume(returning: Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"乙完整"}]}}"#.utf8))
-        releaseA?.resume(returning: Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"甲完整正文"}]}}"#.utf8))
+        #expect(parked.release("B", Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"乙完整"}]}}"#.utf8)))
+        #expect(parked.release("A", Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"甲完整正文"}]}}"#.utf8)))
 
         await acceptWaitFor {
             if case .loaded(let t)? = c.recentContent(for: rA) { return t == "甲完整正文" }

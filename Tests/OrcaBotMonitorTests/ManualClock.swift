@@ -67,3 +67,30 @@ func settle() async {
     try? await Task.sleep(nanoseconds: 30_000_000)
     for _ in 0..<20 { await Task.yield() }
 }
+
+/// 测试用闸门：`wait()` 挂起直到 `open()`，之后再来的立刻放行；用来精确控制「谁先返回」，不靠真实延时赌先后。
+final class TestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// 正挂在闸门前的个数。
+    var waiting: Int { lock.withLock { waiters.count } }
+
+    func wait() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if opened { lock.unlock(); c.resume(); return }
+            waiters.append(c)
+            lock.unlock()
+        }
+    }
+
+    func open() {
+        lock.lock()
+        opened = true
+        let w = waiters
+        waiters = []
+        lock.unlock()
+        w.forEach { $0.resume() }
+    }
+}

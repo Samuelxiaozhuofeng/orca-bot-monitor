@@ -29,6 +29,8 @@ final class NotchIslandHotZone {
     var onDragEnded: (() -> Void)?
     var onPerformDrop: ((NSPasteboard) -> Bool)?
     var dwell: TimeInterval = NotchIslandHotZone.defaultDwell
+    /// 停留等待用的一次性睡眠（默认真实时间；单测注入假钟精确推进）。被取消时立刻返回。
+    var sleep: @Sendable (TimeInterval) async -> Void = { s in try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
     /// 调试 / 测试用：指定屏幕参数，不读真实 NSScreen。
     var screenOverride: IslandGeometry.Screen?
 
@@ -123,9 +125,9 @@ final class NotchIslandHotZone {
         guard isRunning else { return }
         pointerInside = true
         guard !firedThisVisit, dwellTask == nil else { return }
-        let wait = dwell
+        let wait = dwell, sleep = sleep
         dwellTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            await sleep(wait)
             guard !Task.isCancelled else { return }
             self?.dwellElapsed()
         }

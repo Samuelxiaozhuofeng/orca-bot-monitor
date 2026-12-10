@@ -21,8 +21,9 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     var replyUndoDelay: TimeInterval
     var replyLinger: TimeInterval = 1.2
 
-    var hoverInDelay: TimeInterval = 0.15
-    var hoverOutDelay: TimeInterval = 0.28
+    var hoverInDelay: TimeInterval = 0.15, hoverOutDelay: TimeInterval = 0.28
+    /// 悬停展开 / 收起、刚忙完收回、「已发给…」到点重看用的钟（默认真实时间；单测注入假钟精确推进）。
+    var clock: TimerClock = .live
     /// 调试 / 单测：不用真实屏幕，用这份假刘海几何。
     var screenOverride: IslandGeometry.Screen?
     /// 自检：真上屏走一遍 AppKit 显示周期，但全透明、不接鼠标、不拿键盘。
@@ -36,16 +37,14 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
     private(set) var panel: NotchIslandPanel?
     private var host: FirstMouseHostingView<NotchIslandRoot>?
     private var measuredHeight: CGFloat = 0
-    private var placeScheduled = false
-    private var placing = false
+    private var placeScheduled = false, placing = false
     private var pendingDuration: TimeInterval?
     private var showGeneration = 0
     var heldDecisionPage: NotchIsland.Page?
     var lastDecisionIndex = 0
     var heldUnreadPage: NotchIsland.Page?
     var lastUnreadIndex = 0
-    private var expandTask: Task<Void, Never>?
-    private var collapseTask: Task<Void, Never>?
+    private var expandTask, collapseTask: Task<Void, Never>?
     var loadTask: Task<Void, Never>?
     var recentLoadTask: Task<Void, Never>?
     var recentLoadKey: String?
@@ -199,9 +198,9 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         if ui.mode == .justDone { actions.pauseJustDone() }
         guard !ui.expanded, Self.expandable(ui.mode) else { return }
         expandTask?.cancel()
-        let d = hoverInDelay
+        let d = hoverInDelay, clock = clock
         expandTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(d * 1_000_000_000))
+            await clock.sleep(d)
             guard !Task.isCancelled, let self, self.hovering else { return }
             self.expandTask = nil
             self.setExpanded(true)
@@ -220,9 +219,9 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
 
     private func scheduleJustDoneDismiss() {
         guard collapseTask == nil else { return }
-        let d = hoverOutDelay
+        let d = hoverOutDelay, clock = clock
         collapseTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(d * 1_000_000_000))
+            await clock.sleep(d)
             guard !Task.isCancelled, let self else { return }
             self.collapseTask = nil
             guard !self.hovering, !self.ui.expanded, self.ui.mode == .justDone else { return }
@@ -232,9 +231,9 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
 
     func scheduleCollapseIfFree() {
         guard ui.expanded, !hovering, !isHeldOpen, collapseTask == nil else { return }
-        let d = hoverOutDelay
+        let d = hoverOutDelay, clock = clock
         collapseTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(d * 1_000_000_000))
+            await clock.sleep(d)
             guard !Task.isCancelled, let self else { return }
             self.collapseTask = nil
             guard !self.hovering, !self.isHeldOpen else { return }
@@ -309,8 +308,8 @@ final class NotchIslandController: NSObject, NSWindowDelegate {
         guard let id = ui.page?.id, case .sent(let at)? = replies.entry(id)?.phase else { return }
         let wait = max(0, replies.linger - Date().timeIntervalSince(at)) + 0.05
         lingerTask?.cancel()
-        lingerTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+        lingerTask = Task { [weak self, clock] in
+            await clock.sleep(wait)
             guard !Task.isCancelled, let self else { return }
             self.lingerTask = nil
             self.recheckAfterInteraction()

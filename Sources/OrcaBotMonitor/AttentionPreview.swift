@@ -93,6 +93,8 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
 
     var showDelay: TimeInterval = 0.4
     var closeDelay: TimeInterval = 0.25
+    /// 悬停弹出 / 移开关闭的等待用的钟（默认真实时间；单测注入假钟精确推进）。
+    var clock: TimerClock = .live
     /// 供单元测试替换窗口上屏动作（测试不弹窗，在背后验状态机）。
     var offscreenOnly = false
 
@@ -171,11 +173,9 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
             }
 
             showTask?.cancel()
-            let delay = showDelay
+            let delay = showDelay, clock = clock
             showTask = Task { [weak self] in
-                if delay > 0 {
-                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                }
+                await clock.sleep(delay)
                 guard !Task.isCancelled, let self, self.panelVisible, self.hoveredCardId == attention.id else { return }
                 self.showNow(attention, cardRect: cardRect, window: window, offscreen: self.offscreenOnly)
             }
@@ -422,11 +422,9 @@ final class AttentionPreviewController: NSObject, NSWindowDelegate {
 
     private func scheduleClose() {
         closeTask?.cancel()
-        let delay = closeDelay
+        let delay = closeDelay, clock = clock
         closeTask = Task { [weak self] in
-            if delay > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            }
+            await clock.sleep(delay)
             guard !Task.isCancelled, let self else { return }
             guard self.hoveredCardId == nil && !self.hoveringPreview else { return }
             self.hideImmediately()

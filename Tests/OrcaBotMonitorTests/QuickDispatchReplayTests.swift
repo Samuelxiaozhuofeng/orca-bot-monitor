@@ -26,7 +26,7 @@ struct QuickDispatchReplayTests {
     }
 
     @Test("规则 2：甲的新对话回执丢了，切到乙原文 ⌘↵：是给乙的新请求，不重放甲那次，提示和跳转都是乙")
-    func otherBotIsNewRequest() async {
+    func otherBotIsNewRequest() async throws {
         let m = model()
         m.load(bots)
         m.text = "开一段"
@@ -36,12 +36,14 @@ struct QuickDispatchReplayTests {
         _ = m.handle(.tab(back: false))
         #expect(m.current?.name == "乙")
         #expect(await m.send(forceNew: true, using: spy.send))
+        try #require(spy.calls.count > 1)
         #expect(spy.calls[1].bot.name == "乙" && spy.calls[1].replay == nil)
         guard case .sent(let s) = m.phase else { Issue.record("应已发出"); return }
         #expect(s.bot == "乙" && s.open == m.current!.dispatchedChatTarget(chatId: "new-1"))
         // 回到甲、原样 ⌘↵：仍只重放甲那一次（记录没被乙那条冲掉）。
         _ = m.handle(.tab(back: true)); m.text = "开一段"
         #expect(await m.send(forceNew: true, using: spy.send))
+        try #require(spy.calls.count > 2)
         #expect(spy.calls[2].bot.name == "甲" && spy.calls[2].replay == lostLaunch)
     }
 
@@ -112,7 +114,7 @@ struct QuickDispatchReplayTests {
     }
 
     @Test("规则 6：重新打开面板后记录还在，只按身份比对：原样发给原对象才重放，发给别人照常发")
-    func reopenKeepsRecord() async {
+    func reopenKeepsRecord() async throws {
         let m = model()
         m.load(bots)
         m.text = "开一段"
@@ -123,9 +125,11 @@ struct QuickDispatchReplayTests {
         #expect(m.text == "开一段" && m.destination == .newChat && m.unconfirmed != nil)
         m.pickDestination(0)                                      // 切到主对话：身份不同，正常发
         #expect(await m.send(using: spy.send))
+        try #require(spy.calls.count > 1)
         #expect(spy.calls[1].replay == nil && spy.calls[1].destination == .home)
         m.text = "开一段"
         #expect(await m.send(forceNew: true, using: spy.send))  // 甲 › 新对话：原样，重放
+        try #require(spy.calls.count > 2)
         #expect(spy.calls[2].replay == lostLaunch)
     }
 
@@ -292,20 +296,21 @@ struct QuickDispatchReplayTests {
     }
 
     @Test("第 2 条：发到主对话绑定面板刚读到的主对话编号；还没读到就先查再发；发完跳转用同一份")
-    func homeBoundToLoadedId() async {
+    func homeBoundToLoadedId() async throws {
         let m = model(chats: ["甲": ChatList(home: ChatSummary(id: "home-B", title: "主对话", lastActivity: nil), recent: [])])
         m.load(bots)
         m.text = "整理桌面"                                       // 对话一览还没到就回车
         let spy = Spy()
         spy.results = [.success(DispatchReceipt(chatId: "home-B"))]
         #expect(await m.send(using: spy.send))
+        try #require(spy.calls.count > 0)
         #expect(spy.calls[0].homeChatId == "home-B")
         guard case .sent(let s) = m.phase else { Issue.record("应已发出"); return }
         #expect(s.open == m.current!.dispatchedChatTarget(chatId: "home-B"))
     }
 
     @Test("第 2 条：主对话换了以后，同一句发到新主对话是新请求，不重放旧主对话那次")
-    func homeChangedIsNewRequest() async {
+    func homeChangedIsNewRequest() async throws {
         var home = "home-A"
         let m = QuickDispatchModel(defaults: UserDefaults(suiteName: "test.qdr.\(UUID())")!)
         m.chatLoader = { _ in ChatList(home: ChatSummary(id: home, title: "主对话", lastActivity: nil), recent: []) }
@@ -321,6 +326,7 @@ struct QuickDispatchReplayTests {
         await wait(0.05)
         m.text = "整理桌面"
         #expect(await m.send(using: spy.send))
+        try #require(spy.calls.count > 1)
         #expect(spy.calls[1].homeChatId == "home-B" && spy.calls[1].replay == nil)
     }
 

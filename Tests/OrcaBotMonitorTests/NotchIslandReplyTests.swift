@@ -9,7 +9,7 @@ private func replyPause(_ s: TimeInterval) async {
 }
 
 @MainActor
-private func replyWaitFor(_ timeout: TimeInterval = 4, _ cond: () -> Bool) async {
+private func replyWaitFor(_ timeout: TimeInterval = 10, _ cond: () -> Bool) async {
     let end = Date().addingTimeInterval(timeout)
     while !cond() && Date() < end { await replyPause(0.03) }
 }
@@ -24,7 +24,8 @@ struct NotchIslandReplyTests {
         safeTop: 32, leftAreaWidth: 680, rightAreaWidth: 680
     )
 
-    final class Spy {
+    @MainActor final class Spy {
+        nonisolated init() {}
         var calls: [DispatchRequest] = []
         var results: [Result<DispatchReceipt, DispatchFailure>] = []
         var onSend: ((DispatchRequest) async -> Result<DispatchReceipt, DispatchFailure>)?
@@ -126,7 +127,7 @@ struct NotchIslandReplyTests {
     // MARK: 高危 1：重复发送 / 结果不明后再发 / 跨入口共享防重发
 
     @Test("高危 1：连按回车只发一次；撤销后再发正常发一次且撤销不记 unconfirmed；倒数中关岛仍完成且只发一次")
-    func doubleEnterUndoAndCollapseDuringCountdown() async {
+    func doubleEnterUndoAndCollapseDuringCountdown() async throws {
         let dispatcher = SharedDispatcher()
         let (c, spy) = makeController(dispatcher: dispatcher, undo: 0.25, linger: 0.08)
         var marked: [String] = []
@@ -147,16 +148,17 @@ struct NotchIslandReplyTests {
 
         #expect(c.submitReply(target))
         c.setExpanded(false)
-        await replyWaitFor { spy.calls.count == 1 }
-        await replyPause(0.25)
+        // 等标已读回调到了、这一发也离开发送中，再核对（不靠固定时长）
+        await replyWaitFor { !marked.isEmpty && c.ui.replySends[target.draftKey]?.isInFlight != true }
         #expect(spy.calls.count == 1)
+        try #require(spy.calls.count > 0)
         #expect(spy.calls[0].message == "好的我看看")
         #expect(spy.calls[0].destination == .chat(id: "chat-u1", title: "开发讨论"))
         #expect(marked == ["unread|local|代码助手"], "发完后走本机标已读逻辑")
     }
 
     @Test("高危 1：发送结果不明（无 requestId 超时）再发被拦住；带 requestId 原样再发只重放；改字当新请求")
-    func uncertainTimeoutBlocksAndRequestIdReplays() async {
+    func uncertainTimeoutBlocksAndRequestIdReplays() async throws {
         let dispatcher = SharedDispatcher()
         let (c, spy) = makeController(dispatcher: dispatcher, undo: 0.05, linger: 0.05)
         push(c, bots: [unreadBot("代码助手", sid: "chat-u1")])
@@ -188,6 +190,7 @@ struct NotchIslandReplyTests {
 
         #expect(c.submitReply(target))
         await replyWaitFor { spy.calls.count == 3 }
+        try #require(spy.calls.count > 2)
         #expect(spy.calls[2].replay == replay, "带 requestId 的原样再发必须走 --retry-request 重放")
         await replyWaitFor { dispatcher.unconfirmed == nil }
     }
@@ -347,7 +350,7 @@ struct NotchIslandReplyTests {
     }
 
     @Test("高危 2：目标对话确定不了（未读/刚忙完无 sessionId）拦住不发并明说；在忙追加按规则判工作对话或现查主对话")
-    func unresolvedChatBlockedAndBusyRouting() async {
+    func unresolvedChatBlockedAndBusyRouting() async throws {
         let (c, spy) = makeController(undo: 0.05, linger: 0.05)
 
         let noSidUnread = unreadBot("无会话甲", sid: nil)
@@ -400,6 +403,7 @@ struct NotchIslandReplyTests {
         c.retryReply(tb.draftKey)
         await replyWaitFor { spy.calls.count == 1 }
         #expect(homeLookups == 2, "每次都现查主对话编号，不缓存")
+        try #require(spy.calls.count > 0)
         #expect(spy.calls[0].destination == .home && spy.calls[0].homeChatId == "home-fresh-2")
     }
 
