@@ -422,7 +422,7 @@ struct SilentTurnFlowTests {
         c.screenOverride = IslandGeometry.screen(frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
                                                  safeTop: 32, leftAreaWidth: 680, rightAreaWidth: 680)
         var sent: [DispatchRequest] = []
-        c.replyDispatch = { req in sent.append(req); return .success(DispatchReceipt(chatId: "ok")) }
+        c.replyDispatch = { @MainActor req in sent.append(req); return .success(DispatchReceipt(chatId: "ok")) }
 
         // 先有一条主人发起的正常未读（甲）和另一条（乙），主人在岛上给甲写草稿
         let aOwner = chat("c-a", stamp: 100, reply: "甲的正常回复", bot: "甲", prompt: "主人问甲")

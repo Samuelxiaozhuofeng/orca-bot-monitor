@@ -17,10 +17,11 @@ struct QuickDispatchTests {
     }
     let bots = [localBot("甲"), localBot("乙", ago: 10), localBot("丙", ago: 20)]
 
-    private func model(chats: [String: ChatList] = [:], delay: [String: TimeInterval] = [:]) -> QuickDispatchModel {
+    /// `gates` 里的 bot 读对话一览会挂在闸门前，测试 `open()` 才返回（控制先后，不靠延时）。
+    private func model(chats: [String: ChatList] = [:], gates: [String: TestGate] = [:]) -> QuickDispatchModel {
         let m = QuickDispatchModel(defaults: UserDefaults(suiteName: "test.qd.\(UUID())")!)
         m.chatLoader = { bot in
-            if let d = delay[bot.name] { try? await Task.sleep(nanoseconds: UInt64(d * 1e9)) }
+            if let g = gates[bot.name] { await g.wait() }
             return chats[bot.name]
         }
         return m
@@ -31,7 +32,8 @@ struct QuickDispatchTests {
     }
 
     /// 记录每次派活请求的假发送；results 依次给出结果（用完后都算成功）。
-    final class Spy {
+    @MainActor final class Spy {
+        nonisolated init() {}
         var calls: [DispatchRequest] = []
         var results: [Result<DispatchReceipt, DispatchFailure>] = []
         func send(_ r: DispatchRequest) async -> Result<DispatchReceipt, DispatchFailure> {
@@ -40,7 +42,6 @@ struct QuickDispatchTests {
         }
     }
 
-    private func wait(_ s: TimeInterval) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
 
     @Test("←→：输入框空着换机器人，有字留给光标；Tab / ⇧Tab 任何时候都换")
     func arrowsAndTab() {
@@ -60,7 +61,7 @@ struct QuickDispatchTests {
     func upDownDestinations() async {
         let m = model(chats: ["甲": list("老话题")])
         m.load(bots)
-        await wait(0.05)
+        #expect(await eventually { m.chats != nil })
         #expect(m.menu == nil && m.destination == .home)
         _ = m.handle(.up); #expect(m.menu == .destination && m.destination == .home)
         _ = m.handle(.escape); #expect(m.menu == nil)
@@ -125,29 +126,39 @@ struct QuickDispatchTests {
 
     @Test("对话一览到了才有「接着聊」；切走后旧 bot 的晚到结果被丢弃；读失败只是没有「接着聊」")
     func staleChatsDropped() async {
-        let m = model(chats: ["甲": list("甲的旧话题"), "乙": list("乙的旧话题")], delay: ["甲": 0.3, "乙": 0.05])
+        let gateA = TestGate(), gateB = TestGate()
+        let m = model(chats: ["甲": list("甲的旧话题"), "乙": list("乙的旧话题")], gates: ["甲": gateA, "乙": gateB])
         m.load(bots)
         #expect(m.destinations == [.home, .newChat])
+        #expect(await eventually { gateA.waiting == 1 })   // 甲 的对话一览已在读、还没回来
         _ = m.handle(.right)   // 甲 的还没回来就切到乙
-        await wait(0.5)
+        #expect(await eventually { gateB.waiting == 1 })
+        gateB.open()           // 乙 先回来
+        #expect(await eventually { m.destinations.count == 3 })
+        #expect(m.current?.name == "乙")
+        #expect(m.destinations == [.home, .newChat, .chat(id: "id-乙的旧话题", title: "乙的旧话题")])
+        gateA.open()           // 甲 严格晚于乙回来：晚到结果必须丢弃
+        #expect(await eventually { gateA.waiting == 0 })
+        await settle()
         #expect(m.current?.name == "乙")
         #expect(m.destinations == [.home, .newChat, .chat(id: "id-乙的旧话题", title: "乙的旧话题")])
         _ = m.handle(.right)   // 丙：读不到
-        await wait(0.05)
+        await settle()
         #expect(m.destinations == [.home, .newChat])
     }
 
     @Test("验收路径：→→ 选丙，↓ 到「＋新对话」，→→ 挑 Haiku，回车：发给丙的新对话；发完回到默认；其它目的地原话原样")
-    func sendDestinations() async {
+    func sendDestinations() async throws {
         let m = model(chats: ["丙": list("老话题")])
         m.load(bots)
         _ = m.handle(.right); _ = m.handle(.right)
-        await wait(0.05)
+        #expect(await eventually { m.chats != nil })
         _ = m.handle(.down); _ = m.handle(.right); _ = m.handle(.right)
         m.text = "1+1 等于几"; m.edited()
         #expect(m.handle(.enter) == .submit(forceNew: false))
         let spy = Spy()
         #expect(await m.send(using: spy.send))
+        try #require(spy.calls.count > 0)
         #expect(spy.calls[0].bot.name == "丙" && spy.calls[0].destination == .newChat && spy.calls[0].helper == .haiku)
         #expect(spy.calls[0].message == "1+1 等于几")
         guard case .sent(let s) = m.phase else { Issue.record("应显示已发出"); return }
@@ -155,10 +166,11 @@ struct QuickDispatchTests {
         #expect(s.open == m.current!.dispatchedChatTarget(chatId: "new-1"))
         #expect(m.text.isEmpty && m.destination == .home && m.helper == .itself && m.menu == nil && m.current?.name == "丙")
 
-        await wait(0.05)
+        #expect(await eventually { m.destinations.contains(.chat(id: "id-老话题", title: "老话题")) })
         _ = m.handle(.up); _ = m.handle(.up)                   // 展开，↑ 到「老话题」
         m.text = "接着上次"; m.edited()
         #expect(await m.send(using: spy.send))
+        try #require(spy.calls.count > 1)
         #expect(spy.calls[1].destination == .chat(id: "id-老话题", title: "老话题"))
         #expect(spy.calls[1].message == "接着上次" && spy.calls[1].helper == .itself)
         guard case .sent(let s2) = m.phase else { Issue.record("应显示已发出"); return }
@@ -166,10 +178,12 @@ struct QuickDispatchTests {
 
         m.text = "默认主对话"
         #expect(await m.send(using: spy.send))
+        try #require(spy.calls.count > 2)
         #expect(spy.calls[2].destination == .home && spy.calls[2].message == "默认主对话")
 
         m.text = "强制新对话"
         #expect(await m.send(forceNew: true, using: spy.send))
+        try #require(spy.calls.count > 3)
         #expect(spy.calls[3].destination == .newChat && spy.calls[3].helper == .itself)
     }
 
@@ -205,7 +219,7 @@ struct QuickDispatchTests {
     }
 
     @Test("A 不重发：开新对话回执丢了带 operationId，同一请求再按回车只重放那一次，不当新的再开")
-    func launchReplayOnly() async {
+    func launchReplayOnly() async throws {
         let m = model()
         m.load(bots)
         _ = m.handle(.down)                      // 选到「＋新对话」
@@ -218,6 +232,7 @@ struct QuickDispatchTests {
         #expect(!canRetry && why == "可能已经开出来了")   // 原因里自己说明怎么办，不另外引导「按回车重试」
         #expect(await m.send(using: spy.send))
         #expect(spy.calls.count == 2)
+        try #require(spy.calls.count > 1)
         #expect(spy.calls[0].replay == nil && spy.calls[1].replay == replay && spy.calls[1].destination == .newChat)
         #expect(m.unconfirmed == nil)
     }
@@ -310,15 +325,18 @@ struct QuickDispatchTests {
     @Test("B5：对话一览没到 / 读失败时，不拿「整个 bot 在忙」来提示主对话会排队；确认主对话在忙才提示")
     func busyHintOnlyWhenHomeBusy() async {
         let busy = Self.localBot("甲", working: ["home"])
-        let m = model(chats: ["甲": list()], delay: ["甲": 0.2])
+        let gate = TestGate()
+        let m = model(chats: ["甲": list()], gates: ["甲": gate])
         m.load([busy, Self.localBot("乙", ago: 10, working: ["side"])])
+        #expect(await eventually { gate.waiting == 1 })
         #expect(m.busyHint == nil)            // 还没到
-        await wait(0.3)
+        gate.open()
+        #expect(await eventually { m.chats != nil })
         #expect(m.busyHint?.contains("整理文件") == true && m.busyHint?.contains("⌘↵") == true)
         _ = m.handle(.down)
         #expect(m.busyHint == nil)            // 改成新对话
         _ = m.handle(.tab(back: false))
-        await wait(0.05)
+        await settle()
         #expect(m.current?.name == "乙" && m.busyHint == nil)   // 读不到 + 只是别的对话在忙
     }
 
@@ -513,17 +531,17 @@ struct QuickDispatchTests {
             "乙": list("旧话题一", "旧话题二"),
             "丙": list("丙的话题"),
         ]
-        var chatDelay: TimeInterval = 0
+        var gate: TestGate?   // 有闸门时对话一览「晚到」：测试 open() 才返回
         m.chatLoader = { bot in
-            if chatDelay > 0 { try? await Task.sleep(nanoseconds: UInt64(chatDelay * 1e9)) }
+            if let g = gate { await g.wait() }
             return chatLists[bot.name]
         }
 
         // 1. 切到非默认机器人「乙」，选旧对话「旧话题二」，写草稿；关掉期间机器人顺序变化 + 对话一览异步晚到且顺序变化
         m.load(bots)
-        await wait(0.05)
+        #expect(await eventually { m.chats != nil })
         _ = m.handle(.right)
-        await wait(0.05)
+        #expect(await eventually { m.chats != nil })
         #expect(m.current?.name == "乙" && m.destination == .newChat)
         _ = m.handle(.down) // 展开并移到「旧话题一」
         _ = m.handle(.down) // 移到「旧话题二」
@@ -533,7 +551,7 @@ struct QuickDispatchTests {
 
         // 重排机器人顺序（丙最前、甲第二、乙最后），且对话一览异步晚到并把旧话题二调到前面且改名
         let reordered = [Self.localBot("丙", ago: 0), Self.localBot("甲", ago: 5), Self.localBot("乙", ago: 30)]
-        chatDelay = 0.15
+        let late1 = TestGate(); gate = late1
         chatLists["乙"] = ChatList(
             homeId: "home",
             homeAsked: "整理文件",
@@ -548,7 +566,10 @@ struct QuickDispatchTests {
         #expect(m.destination == .chat(id: "id-旧话题二", title: "旧话题二"))
         #expect(m.text == "还没写完的派活")
         // 等晚到的对话一览回来后，依然对位到「旧话题二」，不被重置成默认新对话或主对话
-        await wait(0.25)
+        #expect(await eventually { late1.waiting >= 1 })
+        late1.open()
+        #expect(await eventually { m.destination == .chat(id: "id-旧话题二", title: "旧话题二（已改名）") })
+        await settle()
         #expect(m.current?.name == "乙")
         #expect(m.destination == .chat(id: "id-旧话题二", title: "旧话题二（已改名）"))
 
@@ -558,17 +579,25 @@ struct QuickDispatchTests {
         _ = m.handle(.right); _ = m.handle(.right) // 它自己 -> opus -> haiku
         _ = m.handle(.enter)
         #expect(m.destination == .newChat && m.helper == .haiku)
+        let late2 = TestGate(); gate = late2
         m.load(bots)
         #expect(m.current?.name == "乙" && m.destination == .newChat && m.helper == .haiku)
-        await wait(0.25)
+        #expect(await eventually { late2.waiting >= 1 })
+        late2.open()
+        #expect(await eventually { late2.waiting == 0 })
+        await settle()
         #expect(m.current?.name == "乙" && m.destination == .newChat && m.helper == .haiku)
 
         // 3. 主对话 + 草稿（preferNewChat 开启时）：重开也保持主对话，不跳回新对话
         m.pickDestination(0)
         #expect(m.destination == .home)
+        let late3 = TestGate(); gate = late3
         m.load(reordered)
         #expect(m.current?.name == "乙" && m.destination == .home)
-        await wait(0.25)
+        #expect(await eventually { late3.waiting >= 1 })
+        late3.open()
+        #expect(await eventually { late3.waiting == 0 })
+        await settle()
         #expect(m.current?.name == "乙" && m.destination == .home)
 
         // 4. 关闭期间原机器人「乙」真没了：退回默认机器人和默认目的地，但草稿不丢

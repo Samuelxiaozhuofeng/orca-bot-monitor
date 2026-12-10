@@ -10,7 +10,7 @@ private func busyPause(_ s: TimeInterval) async {
 }
 
 @MainActor
-private func busyWaitUntil(_ timeout: TimeInterval = 4, _ cond: () -> Bool) async {
+private func busyWaitUntil(_ timeout: TimeInterval = 10, _ cond: () -> Bool) async {
     let end = Date().addingTimeInterval(timeout)
     while !cond() && Date() < end { await busyPause(0.03) }
 }
@@ -180,13 +180,13 @@ struct NotchIslandBusyActivityTests {
     // MARK: 必查条 1：动作刷新不打断在忙行输入框、草稿与倒数
 
     @Test("必查条 1：在忙行展开输入框有草稿或倒数中，工具切换刷新绝不收起行、不换人、不丢草稿")
-    func activityUpdatesPreserveBusyRowInputDraftAndCountdown() async {
+    func activityUpdatesPreserveBusyRowInputDraftAndCountdown() async throws {
         _ = NSApplication.shared
         let store = makeStore()
         let since = Date().addingTimeInterval(-180)
         let c = store.island.controller!
         var sent: [DispatchRequest] = []
-        c.replyDispatch = { req in
+        c.replyDispatch = { @MainActor req in   // 在主线程记账：不和测试读 sent 抢同一个数组
             sent.append(req)
             return .success(DispatchReceipt(chatId: "chat-b1"))
         }
@@ -219,7 +219,7 @@ struct NotchIslandBusyActivityTests {
         }
 
         await busyWaitUntil { sent.count == 1 }
-        #expect(sent.count == 1)
+        try #require(sent.count == 1)
         #expect(sent[0].bot.name == "日程管家")
         #expect(sent[0].destination == .chat(id: "chat-b1", title: "整理周报"))
         #expect(sent[0].message == "顺便看看深色效果")

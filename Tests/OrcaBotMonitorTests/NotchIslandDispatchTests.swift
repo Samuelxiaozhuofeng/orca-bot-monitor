@@ -8,7 +8,7 @@ import OrcaMonitorCore
 private func pause(_ s: TimeInterval) async { try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
 
 @MainActor
-private func waitFor(_ timeout: TimeInterval = 3, _ cond: () -> Bool) async {
+private func waitFor(_ timeout: TimeInterval = 10, _ cond: () -> Bool) async {
     let end = Date().addingTimeInterval(timeout)
     while !cond() && Date() < end { await pause(0.02) }
 }
@@ -102,7 +102,7 @@ struct NotchIslandDispatchTests {
     // MARK: - 风险 1：重复发送 / 发错对象
 
     @Test("倒数期间连按回车只算一次；到点只经共享发送器发一次，发完清空输入")
-    func repeatedEnterSendsOnce() async {
+    func repeatedEnterSendsOnce() async throws {
         let r = rig()
         feed(r, bots: idleBots)
         await summonAndType(r, "整理桌面")
@@ -113,6 +113,7 @@ struct NotchIslandDispatchTests {
         await waitFor { r.spy.calls.count >= 1 && r.m.text.isEmpty }
         await pause(0.3)
         #expect(r.spy.calls.count == 1)
+        try #require(r.spy.calls.count > 0)
         #expect(r.spy.calls[0].bot.name == "甲" && r.spy.calls[0].destination == .home && r.spy.calls[0].message == "整理桌面")
         #expect(r.spy.calls[0].homeChatId == "甲-home")
         #expect(r.m.text.isEmpty)
@@ -193,7 +194,7 @@ struct NotchIslandDispatchTests {
     }
 
     @Test("小窗开新对话回执丢了：岛上原样 ⌘↵ 只重放那一次，不另开一段")
-    func lostNewChatReceiptReplaysOnly() async {
+    func lostNewChatReceiptReplaysOnly() async throws {
         let r = rig()
         feed(r, bots: idleBots)
         r.m.load(r.store.allBots)
@@ -206,6 +207,7 @@ struct NotchIslandDispatchTests {
         r.m.text = "开一段"
         r.c.submitDispatch(forceNew: true)
         await waitFor { r.spy.calls.count == 2 }
+        try #require(r.spy.calls.count > 1)
         #expect(r.spy.calls[1].bot.name == "甲" && r.spy.calls[1].destination == .newChat && r.spy.calls[1].replay == lostLaunch)
     }
 

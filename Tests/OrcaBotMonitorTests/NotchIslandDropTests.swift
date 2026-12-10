@@ -8,7 +8,7 @@ import OrcaMonitorCore
 private func pause(_ s: TimeInterval) async { try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
 
 @MainActor
-private func waitFor(_ timeout: TimeInterval = 3, _ cond: () -> Bool) async {
+private func waitFor(_ timeout: TimeInterval = 10, _ cond: () -> Bool) async {
     let end = Date().addingTimeInterval(timeout)
     while !cond() && Date() < end { await pause(0.02) }
 }
@@ -132,7 +132,7 @@ struct NotchIslandDropTests {
     // MARK: - 翻车点 1：带附件后的防重发与清空
 
     @Test("纯附件发送 → 3 秒倒数 → 发出正文仅含附件段 → 发完清空；撤销再发是同一条请求、路径不变不多发")
-    func attachmentUndoResendAndClear() async {
+    func attachmentUndoResendAndClear() async throws {
         let r = makeRig(undo: 0.18)
         defer { r.cleanup() }
         feed(r, local: [QuickDispatchTests.localBot("甲")])
@@ -157,12 +157,13 @@ struct NotchIslandDropTests {
         let secondReq = r.c.dispatchState.send?.request
         #expect(firstReq?.text == secondReq?.text)
         await waitFor { r.spy.calls.count == 1 && r.c.dispatchState.attachments.isEmpty }
+        try #require(r.spy.calls.count > 0)
         #expect(r.spy.calls[0].message == "附件（本机文件，请直接打开查看）：\n- \(shot.path)")
         #expect(r.m.text.isEmpty && r.c.dispatchState.attachments.isEmpty)
     }
 
     @Test("带附件发送失败保留文字与附件；结果不明时原样再发只重放或拦住，绝不新发一条")
-    func attachmentFailureKeepAndReplay() async {
+    func attachmentFailureKeepAndReplay() async throws {
         let r = makeRig(undo: 0.05)
         defer { r.cleanup() }
         feed(r, local: [QuickDispatchTests.localBot("甲")])
@@ -196,6 +197,7 @@ struct NotchIslandDropTests {
         r.c.dispatchEdited()
         #expect(r.c.submitDispatch(forceNew: false))
         await waitFor { r.spy.calls.count == 3 && r.c.dispatchState.attachments.isEmpty }
+        try #require(r.spy.calls.count > 2)
         #expect(r.spy.calls[2].replay == replay)
         #expect(r.m.text.isEmpty && r.c.dispatchState.attachments.isEmpty)
     }
@@ -401,7 +403,7 @@ struct NotchIslandDropTests {
     // MARK: - VPS 无法收图提示态 & 下拉行尾文字 & 换本机机器人
 
     @Test("VPS 机器人 + 附件：禁止发送、下拉行尾显示「无法收本机图」、一键「换本机机器人」切回可发")
-    func vpsAttachmentBlockedAndSwitchLocal() async {
+    func vpsAttachmentBlockedAndSwitchLocal() async throws {
         let r = makeRig(undo: 0.05)
         defer { r.cleanup() }
         let localBot = QuickDispatchTests.localBot("本机助手")
@@ -433,6 +435,7 @@ struct NotchIslandDropTests {
         #expect(!IslandDispatchCard.isVPSBlocked(bot: r.m.current, attachments: r.c.dispatchState.attachments))
         #expect(r.c.submitDispatch(forceNew: false))
         await waitFor { r.spy.calls.count == 1 }
+        try #require(r.spy.calls.count > 0)
         #expect(r.spy.calls[0].bot.name == "本机助手")
     }
 
@@ -489,7 +492,7 @@ struct NotchIslandDropTests {
     // MARK: - 必查：倒数中与编辑中后台刷新、机器人消失绝不跑偏
 
     @Test("倒数中后台刷新让选中机器人消失并改附件：到点仍发给原机器人并带原附件；编辑中机器人消失则保留草稿附件并拦住不发给别人")
-    func vanishedBotDoesNotMisrouteAttachments() async {
+    func vanishedBotDoesNotMisrouteAttachments() async throws {
         let r = makeRig(undo: 0.25)
         defer { r.cleanup() }
         let a = QuickDispatchTests.localBot("甲")
@@ -510,7 +513,9 @@ struct NotchIslandDropTests {
         r.m.text = "下一件新任务"
         r.c.dispatchState.attachments = [shot2]
         feed(r, local: [b])
-        await waitFor { r.spy.calls.count == 1 }
+        // 等这一发真正结束（离开发送中、停留结束），下面「拦住不发」才是因为机器人消失而不是因为还在发
+        await waitFor { r.spy.calls.count == 1 && r.c.dispatchState.send?.phase.isInFlight != true && !r.c.dispatchState.lingering && !r.m.isSending }
+        try #require(r.spy.calls.count > 0)
         #expect(r.spy.calls[0].bot.name == "甲")
         #expect(r.spy.calls[0].message == "发给甲的图\n\n附件（本机文件，请直接打开查看）：\n- \(shot1.path)")
         #expect(r.m.text == "下一件新任务" && r.c.dispatchState.attachments == [shot2])
@@ -529,6 +534,7 @@ struct NotchIslandDropTests {
         #expect(r.c.dispatchState.missingBotName == nil)
         #expect(r.c.submitDispatch(forceNew: false))
         await waitFor { r.spy.calls.count == 2 }
+        try #require(r.spy.calls.count > 1)
         #expect(r.spy.calls[1].bot.name == "乙")
         #expect(r.spy.calls[1].message.contains(shot2.path))
     }

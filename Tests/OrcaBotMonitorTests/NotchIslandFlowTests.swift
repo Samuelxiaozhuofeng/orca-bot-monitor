@@ -12,7 +12,7 @@ private func spin(_ s: TimeInterval) async {
 
 /// 等到条件成立（最多 timeout 秒）；整套测试并行跑时定时器会晚一点到。
 @MainActor
-private func waitUntil(_ timeout: TimeInterval = 4, _ cond: () -> Bool) async {
+private func waitUntil(_ timeout: TimeInterval = 10, _ cond: () -> Bool) async {
     let end = Date().addingTimeInterval(timeout)
     while !cond() && Date() < end { await spin(0.05) }
 }
@@ -275,31 +275,50 @@ struct NotchIslandFlowTests {
     @Test("悬停 150ms 才展开、移开 280ms 才收起；边缘抖动不开合；倒数中、输入框开着时不收")
     func hoverTiming() async {
         let (c, _) = makeController(FakeSend(), undo: 5)
+        let clk = ManualClock()
+        c.clock = clk.clock
+        /// 等悬停 / 收起倒数真正睡下再推进假钟（推进早了等于没推进）。
+        func elapse(_ s: TimeInterval) async {
+            #expect(await eventually { clk.sleepers >= 1 }, "应有一个悬停 / 收起倒数在等")
+            clk.advance(by: s)
+        }
+        /// 让时间远远走过任何延时，给「不该发生」的收起 / 展开留足暴露机会。
+        func elapseLong() async { await settle(); clk.advance(by: 5); await settle() }
         push(c, [item("a", minutesAgo: 2)])
-        c.pointerEntered(); await spin(0.05); c.pointerExited(); await spin(0.3)
+        c.pointerEntered(); await elapse(0.05); c.pointerExited()
+        #expect(await eventually { clk.sleepers == 0 }, "移走后展开倒数必须取消")
+        await elapseLong()
         #expect(!c.ui.expanded, "一掠而过不展开")
-        c.pointerEntered(); await spin(0.08)
-        #expect(!c.ui.expanded)
-        await spin(0.2)
+        c.pointerEntered(); await elapse(0.14); await settle()
+        #expect(!c.ui.expanded, "不满 150ms 不展开")
+        clk.advance(by: 0.01)
+        await waitUntil { c.ui.expanded }
         #expect(c.ui.expanded)
-        c.pointerExited(); await spin(0.15)
+        c.pointerExited(); await elapse(0.27); await settle()
         #expect(c.ui.expanded, "280ms 内不收")
-        c.pointerEntered(); await spin(0.3)
+        c.pointerEntered()
+        #expect(await eventually { clk.sleepers == 0 }, "回来了收起倒数必须取消")
+        await elapseLong()
         #expect(c.ui.expanded, "回来了就不收")
-        c.pointerExited(); await spin(0.45)
+        c.pointerExited(); await elapse(0.28)
+        await waitUntil { !c.ui.expanded }
         #expect(!c.ui.expanded)
         // 倒数中移开不收。
-        c.pointerEntered(); await spin(0.25)
+        c.pointerEntered(); await elapse(0.15)
+        await waitUntil { c.ui.expanded }
         c.choose("好")
-        c.pointerExited(); await spin(0.5)
+        c.pointerExited(); await elapseLong()
         #expect(c.ui.expanded)
-        c.undo(); await spin(0.45)
+        c.undo(); await elapse(0.28)
+        await waitUntil { !c.ui.expanded }
         #expect(!c.ui.expanded, "撤销后不再扣住，鼠标在外就收")
         // 输入框开着移开不收。
-        c.pointerEntered(); await spin(0.25)
-        c.openInput(); c.pointerExited(); await spin(0.5)
+        c.pointerEntered(); await elapse(0.15)
+        await waitUntil { c.ui.expanded }
+        c.openInput(); c.pointerExited(); await elapseLong()
         #expect(c.ui.expanded)
-        c.closeInput(); await spin(0.45)
+        c.closeInput(); await elapse(0.28)
+        await waitUntil { !c.ui.expanded }
         #expect(!c.ui.expanded)
     }
 
@@ -339,7 +358,7 @@ struct NotchIslandFlowTests {
         store.receive(host([busy("甲", working: false)]))
         #expect(store.island.model.state.mode == .justDone)
         #expect(store.island.model.state.justDone == "甲")
-        await spin(0.4)
+        await waitUntil { store.island.model.state.mode == .hidden }
         #expect(store.island.model.state.mode == .hidden)
         store.receive(host([busy("甲")], [item("x", minutesAgo: 1)]))
         store.receive(host([busy("甲", working: false)], [item("x", minutesAgo: 1)]))
@@ -388,7 +407,7 @@ struct NotchIslandFlowTests {
         #expect(c.ui.page?.id == a.answerKey(0))
         c.undo()
         #expect(replies.entry(a.answerKey(0)) == nil)
-        await spin(0.1)
+        await waitUntil { !c.isShown }
         #expect(!c.isShown, "交互结束后按新状态（空闲）隐藏")
     }
 
@@ -406,7 +425,7 @@ struct NotchIslandFlowTests {
         #expect(c.ui.mode == .decision)
         #expect(c.ui.drafts[a.answerKey(0)] == "草稿还在")
         c.closeInput()
-        await spin(0.5)
+        await waitUntil { c.ui.mode == .busy && !c.ui.expanded }
         #expect(c.ui.mode == .busy)
         #expect(!c.ui.expanded, "鼠标不在岛上：交互结束后收起")
     }
@@ -423,9 +442,9 @@ struct NotchIslandFlowTests {
         await waitUntil { if case .sent? = replies.entry(a.answerKey(0))?.phase { return true }; return false }
         #expect(c.isShown && c.ui.expanded, "「已发给…」期间不收")
         // 停留结束后监控主体按「已答」同步一次（和 ReplyCenter.onAnsweredChange 一样）。
-        await spin(0.15)
+        await waitUntil { !c.isHeldOpen }
         push(c, [a], answered: replies.answeredKeys)
-        await spin(0.4)
+        await waitUntil { !c.isShown }
         #expect(!c.isShown)
     }
 
@@ -440,9 +459,9 @@ struct NotchIslandFlowTests {
         c.pointerExited()
         await waitUntil { if case .sent? = replies.entry(a.answerKey(0))?.phase { return true }; return false }
         #expect(c.ui.expanded)
-        await spin(0.15)
+        await waitUntil { !c.isHeldOpen }
         push(c, [a, b], answered: replies.answeredKeys)
-        await spin(0.6)
+        await waitUntil { !c.ui.expanded }
         #expect(c.isShown, "还有一件等你拍板")
         #expect(!c.ui.expanded, "鼠标不在岛上：提示消失后自动收起")
     }

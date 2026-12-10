@@ -10,7 +10,7 @@ private func uiPause(_ s: TimeInterval) async {
 }
 
 @MainActor
-private func uiWaitFor(_ timeout: TimeInterval = 4, _ cond: () -> Bool) async {
+private func uiWaitFor(_ timeout: TimeInterval = 10, _ cond: () -> Bool) async {
     let end = Date().addingTimeInterval(timeout)
     while !cond() && Date() < end { await uiPause(0.03) }
 }
@@ -31,7 +31,8 @@ struct NotchIslandInteractionTests {
     private func makeController(
         undo: TimeInterval = 0.05,
         linger: TimeInterval = 0.05,
-        onSend: ((DispatchRequest) async -> Result<DispatchReceipt, DispatchFailure>)? = nil
+        // 假发送在主线程跑：测试里记账的数组不会被后台线程同时改
+        onSend: (@MainActor (DispatchRequest) async -> Result<DispatchReceipt, DispatchFailure>)? = nil
     ) -> NotchIslandController {
         _ = NSApplication.shared
         let replies = ReplyCenter(sender: MessageSender(runner: DebugSendRunner()), undoDelay: undo, linger: linger)
@@ -41,7 +42,7 @@ struct NotchIslandInteractionTests {
             reader: FullMessageReader(runner: SessionEchoReader()),
             dispatcher: SharedDispatcher()
         )
-        c.replyDispatch = onSend ?? { _ in .success(DispatchReceipt(chatId: "ok-1")) }
+        if let onSend { c.replyDispatch = { await onSend($0) } } else { c.replyDispatch = { _ in .success(DispatchReceipt(chatId: "ok-1")) } }
         c.replyUndoDelay = undo
         c.replyLinger = linger
         c.hoverInDelay = 0.06
@@ -196,7 +197,7 @@ struct NotchIslandInteractionTests {
         #expect(store.island.model.state.justDoneDetail?.lastSaid.contains("6 篇摘录") == true)
 
         c.pointerEntered()
-        await uiPause(0.35)
+        await uiWaitFor { c.ui.expanded }
         #expect(c.ui.expanded && c.ui.activeTab == .recent && c.ui.mode == .justDone)
 
         c.pointerExited()

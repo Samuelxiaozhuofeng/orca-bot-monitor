@@ -120,8 +120,7 @@ struct AttentionPreviewTests {
         }
         m.load([botA, botB], preselect: QuickDispatchPreselect(host: .local, botName: "乙", sessionId: "home-b", fallbackTitle: "未读对话"))
         #expect(m.destination == .chat(id: "home-b", title: "未读对话"))
-        try? await Task.sleep(nanoseconds: 60_000_000)
-        #expect(m.destination == .home)
+        #expect(await eventually { m.destination == .home })
         #expect(m.destinations.filter { if case .chat(let id, _) = $0 { return id == "home-b" }; return false }.isEmpty)
 
         // 3. 拍板卡没有 chatId 时预选主对话
@@ -188,50 +187,69 @@ struct AttentionPreviewTests {
             Data(#"{"ok":true,"result":{"entries":[{"kind":"message","role":"assistant","text":"全文内容"}]}}"#.utf8)
         }
         let ctrl = AttentionPreviewController(reader: FullMessageReader(runner: runner))
+        let clock = ManualClock()
+        ctrl.clock = clock.clock
         ctrl.offscreenOnly = true
-        ctrl.showDelay = 0.06
-        ctrl.closeDelay = 0.06
+        ctrl.showDelay = 0.4
+        ctrl.closeDelay = 0.25
         ctrl.setPanelVisible(true)
 
         let card = makeUnread()
         let rect = NSRect(x: 900, y: 600, width: 380, height: 100)
 
-        // 移入后很快移走（小于 showDelay）：不弹浮卡，也不起 agent read 子进程
+        // 移入后很快移走（未满 showDelay）：不弹浮卡，也不起 agent read 子进程；旧倒数被取消，时间再走也不误弹
         ctrl.cardHover(card, hovering: true, cardRect: rect, window: nil)
-        try? await Task.sleep(nanoseconds: 20_000_000)
+        #expect(await eventually { clock.sleepers == 1 })
+        clock.advance(by: 0.39)
+        await settle()
+        #expect(!ctrl.isShown, "未满 showDelay 不能弹")
         ctrl.cardHover(card, hovering: false, cardRect: rect, window: nil)
-        try? await Task.sleep(nanoseconds: 80_000_000)
+        #expect(await eventually { clock.sleepers == 0 }, "移走后旧的弹出倒数必须被取消")
+        clock.advance(by: 5)
+        await settle()
         #expect(!ctrl.isShown)
         #expect(runner.calls.isEmpty)
 
         // 悬停满 showDelay：浮卡出现并读取全文
         ctrl.cardHover(card, hovering: true, cardRect: rect, window: nil)
+        #expect(await eventually { clock.sleepers == 1 })
+        clock.advance(by: 0.4)
         await waitUntil { ctrl.isShown && ctrl.model.content == .loaded("全文内容") }
         #expect(ctrl.isShown)
         #expect(ctrl.model.content == .loaded("全文内容"))
 
-        // 从卡片移向浮卡：先离开卡片，在 closeDelay 内进入浮卡 → 不闪退
+        // 从卡片移向浮卡：先离开卡片，在 closeDelay 内进入浮卡 → 不闪退（关闭倒数被取消，时间再走也不收）
         ctrl.cardHover(card, hovering: false, cardRect: rect, window: nil)
-        try? await Task.sleep(nanoseconds: 20_000_000)
+        #expect(await eventually { clock.sleepers == 1 })
+        clock.advance(by: 0.1)
         ctrl.previewHover(true)
-        try? await Task.sleep(nanoseconds: 90_000_000)
+        #expect(await eventually { clock.sleepers == 0 })
+        clock.advance(by: 5)
+        await settle()
         #expect(ctrl.isShown)
 
-        // 从浮卡移出到空白处：超过 closeDelay 自动收起
+        // 从浮卡移出到空白处：满 closeDelay 自动收起
         ctrl.previewHover(false)
+        #expect(await eventually { clock.sleepers == 1 })
+        clock.advance(by: 0.25)
         await waitUntil { !ctrl.isShown }
         #expect(!ctrl.isShown)
 
-        // 再次悬停打开，然后主面板关闭：立刻收起（不等 closeDelay）
+        // 再次悬停打开，然后主面板关闭：立刻收起（不等 closeDelay），之后时间再走也不误弹
         ctrl.cardHover(card, hovering: true, cardRect: rect, window: nil)
+        #expect(await eventually { clock.sleepers == 1 })
+        clock.advance(by: 0.4)
         await waitUntil { ctrl.isShown }
         #expect(ctrl.isShown)
         ctrl.setPanelVisible(false)
         #expect(!ctrl.isShown)
         #expect(ctrl.model.attention == nil)
+        clock.advance(by: 5)
+        await settle()
+        #expect(!ctrl.isShown)
     }
 
-    private func waitUntil(timeout: TimeInterval = 0.8, _ cond: () -> Bool) async {
+    private func waitUntil(timeout: TimeInterval = 10, _ cond: () -> Bool) async {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end {
             try? await Task.sleep(nanoseconds: 10_000_000)
