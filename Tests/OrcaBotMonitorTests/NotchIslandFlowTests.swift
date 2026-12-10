@@ -86,7 +86,7 @@ struct NotchIslandFlowTests {
         #expect(storePublishes == 0)
     }
 
-    @Test("多虎鲸左翼：组成没变不发布；多了一个工人立即更新且宽度同步，单忙宽度不变、多忙展开收起尺寸准确")
+    @Test("单虎鲸左翼：组成没变不发布；多了一个工人立即更新但宽度不变，多忙展开收起尺寸准确")
     func busyFlockPublishAndSizes() async {
         _ = NSApplication.shared
         let store = makeStore()
@@ -107,12 +107,12 @@ struct NotchIslandFlowTests {
         for _ in 0..<3 { store.receive(host([busy("甲")])) }
         #expect(publishes == 1, "组成没变不发布")
 
-        // 多了一个工人：状态不等 → 发布更新，左翼紧凑加宽。
+        // 多了一个工人：状态不等 → 发布更新；左翼只画一只虎鲸，宽度不变。
         let withWorker = busy("甲", workers: [worker("w1", bot: "甲")])
         store.receive(host([withWorker]))
         #expect(publishes == 2, "多了一个工人会更新")
         let widthWithWorker = c.frame.width
-        #expect(widthWithWorker > 254 && widthWithWorker < 270)
+        #expect(widthWithWorker == 254, "多了工人也只画一只虎鲸，不加宽")
         store.receive(host([withWorker]))
         #expect(publishes == 2, "带工人组成没变不再发布")
 

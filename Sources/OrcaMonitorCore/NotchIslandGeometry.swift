@@ -1,9 +1,8 @@
 import Foundation
 import CoreGraphics
 
-/// 收起态「正在干活」左翼的一群虎鲸（纯函数，视图只照着画）：
-/// 每个在忙机器人一只大虎鲸、名下工人紧跟其后画更小的，无主工人各算一只小的；
-/// 最多画 4 组（各自名下工人最多画 2 只），可用宽度不够时自动少画，把余数并进末尾「+N」，整组后保留一个静止绿点。
+/// 收起态「正在干活」左翼的虎鲸（纯函数，视图只照着画）：
+/// 不论几个在忙，只画一只虎鲸 + 一个静止绿点；数量看右翼「N 忙」（2026-12-09 主人拍板：多只并排太丑）。
 public struct IslandBusyFlock: Equatable, Sendable {
     public enum Orca: Equatable, Sendable {
         case bot
@@ -61,47 +60,9 @@ public struct IslandBusyFlock: Equatable, Sendable {
 
     public var contentWidth: CGFloat { Self.contentWidth(items: items, overflow: overflow) }
 
-    /// 按忙列表与左翼可用内容宽度算出要画的虎鲸序列和「+N」。
+    /// 有人在忙就只画一只虎鲸；没人在忙为空。maxContentWidth 保留参数兼容调用方，一只虎鲸总放得下。
     public static func build(_ busy: [NotchIsland.Busy], maxContentWidth: CGFloat? = nil) -> IslandBusyFlock {
-        let total = busy.reduce(0) { $0 + ($1.isLooseWorker ? 1 : 1 + $1.workers.count) }
-        guard total > 0 else { return IslandBusyFlock() }
-
-        var items: [Item] = []
-        for b in busy.prefix(maxEntries) {
-            if b.isLooseWorker {
-                items.append(Item(kind: .worker, attached: false))
-            } else {
-                items.append(Item(kind: .bot, attached: false))
-                for _ in 0..<min(b.workers.count, maxWorkersPerBot) {
-                    items.append(Item(kind: .worker, attached: true))
-                }
-            }
-        }
-
-        if let maxW = maxContentWidth {
-            let initialW = contentWidth(items: items, overflow: total - items.count)
-            if initialW > maxW {
-                var candidate = items
-                var best = items
-                var bestW = initialW
-                while candidate.count > 1 {
-                    candidate.removeLast()
-                    let w = contentWidth(items: candidate, overflow: total - candidate.count)
-                    if w <= maxW {
-                        best = candidate
-                        bestW = w
-                        break
-                    }
-                    if w < bestW {
-                        best = candidate
-                        bestW = w
-                    }
-                }
-                items = best
-            }
-        }
-
-        return IslandBusyFlock(items: items, overflow: total - items.count)
+        busy.isEmpty ? IslandBusyFlock() : IslandBusyFlock(items: [Item(kind: .bot)])
     }
 }
 

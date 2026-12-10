@@ -131,7 +131,7 @@ struct NotchIslandTests {
             ])
         ]), now: now).busy
         let twoLayout = IslandGeometry.collapsedLayout(.busy, busy: twoWithWorker, screen: proto)
-        #expect(twoLayout.flock.items == [.init(kind: .bot), .init(kind: .bot), .init(kind: .worker, attached: true)])
+        #expect(twoLayout.flock.items == [.init(kind: .bot)], "多个在忙也只画一只虎鲸")
         #expect(twoLayout.flock.overflow == 0)
         #expect(twoLayout.leftWing > 51 && twoLayout.rightWing == 55)
         let twoFrame = IslandGeometry.frame(size: twoLayout.size, leftWing: twoLayout.leftWing, screen: proto)
@@ -143,14 +143,14 @@ struct NotchIslandTests {
         let sixBusy = NotchIsland.build(snap(bots: (1...6).map { busyBot("b\($0)", minutesAgo: Double($0)) }), now: now).busy
         let narrowLayout = IslandGeometry.collapsedLayout(.busy, busy: sixBusy, screen: narrow)
         #expect(narrowLayout.leftWing <= 85, "左翼不得超出刘海左侧可用宽度")
-        #expect(narrowLayout.flock.items.count < 4 && narrowLayout.flock.items.count + narrowLayout.flock.overflow == 6)
+        #expect(narrowLayout.flock.items == [.init(kind: .bot)] && narrowLayout.flock.overflow == 0)
 
         let ext = IslandGeometry.screen(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080), safeTop: 0,
                                         leftAreaWidth: nil, rightAreaWidth: nil)
         #expect(IslandGeometry.collapsedSize(.busy, busy: oneBusy, screen: ext) == CGSize(width: 128, height: 26))
         let twoPlain = NotchIsland.build(snap(bots: [busyBot("甲", minutesAgo: 8), busyBot("乙", minutesAgo: 2)]), now: now).busy
         #expect(IslandGeometry.collapsedSize(.busy, busy: twoPlain, screen: ext).width == 136)
-        #expect(IslandGeometry.collapsedSize(.busy, busy: sixBusy, screen: ext).width > 136)
+        #expect(IslandGeometry.collapsedSize(.busy, busy: sixBusy, screen: ext).width == 136, "六个在忙也不再变宽")
         // 刘海屏顶边齐平、以刘海为中心；外接屏顶部正中、离顶边 3pt。
         let f = IslandGeometry.frame(size: CGSize(width: 287, height: 32), screen: notch)
         #expect(f.maxY == 1117 && abs(f.midX - 864) <= 0.5)
@@ -159,49 +159,27 @@ struct NotchIslandTests {
         #expect(IslandGeometry.collapsedSize(.hidden, busy: oneBusy, screen: notch) == .zero)
     }
 
-    @Test("收起态左翼虎鲸群：2 忙带 1 工人、6 忙出 +2、单机器人超 2 工人、无主工人与宽度自动收拢")
+    @Test("收起态左翼只画一只虎鲸：不论几个机器人、工人、无主工人")
     func busyFlock() {
         let w: (String, String?) -> WorkerStatus = { sid, bot in
             WorkerStatus(sessionId: sid, botName: bot, host: .local, role: "施工工人", title: "施工",
                          isWorking: true, stateSince: now.addingTimeInterval(-120), lastSaid: nil, jump: .appOnly)
         }
-        // 两个机器人在忙、其中一个带一个工人 → 大、大、小，无 +N。
+        let one: [IslandBusyFlock.Item] = [.init(kind: .bot)]
         let twoWithOne = NotchIsland.build(snap(bots: [
             busyBot("甲", minutesAgo: 8),
             BotStatus(name: "乙", host: .local, isWorking: true, workingTitles: ["协调"],
                       workingSince: now.addingTimeInterval(-180), workers: [w("w1", "乙")])
         ]), now: now)
-        let f2 = IslandBusyFlock.build(twoWithOne.busy)
-        #expect(f2.items == [.init(kind: .bot), .init(kind: .bot), .init(kind: .worker, attached: true)])
-        #expect(f2.overflow == 0)
+        #expect(IslandBusyFlock.build(twoWithOne.busy) == IslandBusyFlock(items: one))
 
-        // 六个在忙 → 四只大虎鲸 + 「+2」。
         let six = NotchIsland.build(snap(bots: (1...6).map { busyBot("机\($0)", minutesAgo: Double(10 - $0)) }), now: now)
-        let f6 = IslandBusyFlock.build(six.busy)
-        #expect(f6.items == Array(repeating: .init(kind: .bot), count: 4))
-        #expect(f6.overflow == 2)
+        #expect(IslandBusyFlock.build(six.busy) == IslandBusyFlock(items: one))
+        #expect(IslandBusyFlock.build(six.busy, maxContentWidth: 70) == IslandBusyFlock(items: one))
 
-        // 单个机器人带 4 个工人 → 1 大 2 小 + 「+2」。
-        let manyWorkers = NotchIsland.build(snap(bots: [
-            BotStatus(name: "甲", host: .local, isWorking: true, workingTitles: ["协调"],
-                      workingSince: now.addingTimeInterval(-300),
-                      workers: (1...4).map { w("mw\($0)", "甲") })
-        ]), now: now)
-        let fmw = IslandBusyFlock.build(manyWorkers.busy)
-        #expect(fmw.items == [.init(kind: .bot), .init(kind: .worker, attached: true), .init(kind: .worker, attached: true)])
-        #expect(fmw.overflow == 2)
-
-        // 无主工人各算一只小虎鲸（不紧贴前一个机器人）。
         let withLoose = NotchIsland.build(snap(bots: [busyBot("甲", minutesAgo: 5)], loose: [w("l1", nil), w("l2", nil)]), now: now)
-        #expect(withLoose.busy.map(\.isLooseWorker) == [false, true, true])
-        let fl = IslandBusyFlock.build(withLoose.busy)
-        #expect(fl.items == [.init(kind: .bot), .init(kind: .worker, attached: false), .init(kind: .worker, attached: false)])
-        #expect(fl.overflow == 0)
-
-        // 可用宽度不够：自动少画并把余数并进 +N，保证最终内容宽度不超限。
-        let tight = IslandBusyFlock.build(six.busy, maxContentWidth: 70)
-        #expect(tight.items.count == 2 && tight.overflow == 4)
-        #expect(tight.contentWidth <= 70)
+        #expect(IslandBusyFlock.build(withLoose.busy) == IslandBusyFlock(items: one))
+        #expect(IslandBusyFlock.build([]) == IslandBusyFlock())
 
         // 组成变化：多了一个工人会让状态不等（驱动重画），组成没变则相等。
         let noWorker = NotchIsland.build(snap(bots: [busyBot("甲", minutesAgo: 5)]), now: now)
