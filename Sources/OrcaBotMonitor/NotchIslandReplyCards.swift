@@ -200,6 +200,11 @@ struct IslandRecentCard: View {
         }
     }
 
+    /// 刚忙完列表里展开的那一行：长回复同样随内容变高（主页卡上方还有派活卡，少给一些），最低保持原来的 196。（2026-12-09 主人要的）
+    private var recentOpenBudget: CGFloat {
+        max(196, ui.readingBudget - (ui.home ? 150 : 60))
+    }
+
     private var recentListCard: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
@@ -208,15 +213,26 @@ struct IslandRecentCard: View {
                 Spacer(minLength: 4)
                 Button("打开 Orca ↗") { act.open(.appOnly) }.buttonStyle(IslandTextButton(primary: true))
             }
-            ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(state.recent.prefix(3)) { r in
-                        recentRow(r)
+            let rows = Array(state.recent.prefix(3))
+            if let open = rows.first(where: { $0.id == ui.expandedRecentId }) {
+                // 展开一行时只摆这一行（不套外层滚动），长回复和未读一样随内容变高；其余几条收起后再看。
+                recentRow(open)
+                if rows.count > 1 {
+                    Text("另有 \(rows.count - 1) 条刚忙完，点「收起」回列表")
+                        .font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(rows) { r in
+                            recentRow(r)
+                        }
                     }
                 }
+                .frame(maxHeight: ui.home ? 185 : 218)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxHeight: ui.home ? 185 : 218)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -245,7 +261,7 @@ struct IslandRecentCard: View {
                     content: content,
                     isUnread: false,
                     showStaticMediaLoading: isLoading,
-                    maxCardBudget: 196,
+                    maxCardBudget: recentOpenBudget,
                     ui: ui,
                     act: act
                 )

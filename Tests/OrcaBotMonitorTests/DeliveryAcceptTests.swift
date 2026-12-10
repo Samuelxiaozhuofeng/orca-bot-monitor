@@ -454,6 +454,30 @@ struct DeliveryAcceptTests {
         #expect(!c.handleSpaceKey(), "输入框聚焦时空格不能拦截，要让主人正常打空格")
     }
 
+    @Test("刚忙完列表点开一行：长回复卡片随内容变高（超过原来的 340pt），且不超出阅读预算")
+    func recentRowGrowsWithLongText() async {
+        let (c, _, _) = makeController()
+        let r1 = recentBot("笔记整理", sid: "chat-g1", said: "摘要", minutesAgo: 2)
+        let r2 = recentBot("文档助手", sid: "chat-g2", said: "摘要", minutesAgo: 4)
+        push(c, bots: [unreadBot("代码助手", sid: "chat-g0"), r1, r2])
+        c.setExpanded(true)
+        c.selectTab(.recent)
+        _ = c.snapshot()
+        guard let row = c.model.state.recent.first else { Issue.record("没有刚忙完"); return }
+        c.toggleRecentRow(row.id)
+        c.recentLoadTask?.cancel(); c.recentLoadTask = nil
+        let longText = (1...14).map { "第 \($0) 段交付说明：已完成刘海动态岛的视觉精修与深浅色对比测试。" }.joined(separator: "\n\n")
+        c.ui.recentContent[IslandUIState.recentKey(row)] = .loaded(longText)
+        var h: CGFloat = 0
+        for _ in 0..<6 {
+            _ = c.snapshot()
+            await acceptPause(0.05)
+            h = c.frame.height
+            if h > 340 { break }
+        }
+        #expect(h > 340 && h <= c.ui.readingBudget + 100, "展开行高度 \(h)")
+    }
+
     // MARK: 5. 展开卡总高不超出阅读预算（所有叠加态；长回复随屏幕变高，2026-12-09 主人拍板）
 
     @Test("翻车点 3：默认态、展开「要返工」多行输入框、倒数条、失败横幅、3 张图 + 长正文叠加全部不超出阅读预算")
@@ -516,11 +540,12 @@ struct DeliveryAcceptTests {
 
         // 5. 刚忙完列表展开其中一行（含 3 条列表）
         c.selectTab(.recent)
-        c.toggleRecentRow(r1.id)
+        c.toggleRecentRow(c.model.state.recent[0].id)
+        #expect(c.ui.expandedRecentId == c.model.state.recent[0].id)
         c.recentLoadTask?.cancel(); c.recentLoadTask = nil
         c.ui.recentContent[IslandUIState.recentKey(c.model.state.recent[0])] = .loaded(longText + "\n\n![1](\(p1)) ![2](\(p2))")
         let hRecentList = await measureWindowHeight()
-        #expect(hRecentList <= 340, "刚忙完列表展开态高度 \(hRecentList) 须 ≤ 340pt")
+        #expect(hRecentList <= cap, "刚忙完列表展开态高度 \(hRecentList) 须 ≤ 阅读预算 \(cap)")
     }
 
     // MARK: - 6. 审查回归 3 条（未读返工不串在忙、切换不卡读取中、失败刷新不重读）

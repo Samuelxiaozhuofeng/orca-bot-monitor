@@ -48,6 +48,18 @@ extension AppDelegate {
         case "recent-tab":
             c?.setExpanded(true)
             c?.selectTab(.recent)
+        case "recent-long":
+            c?.setExpanded(true)
+            c?.selectTab(.recent)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak c] in
+            if let c, let r = c.model.state.recent.first {
+                c.toggleRecentRow(r.id)
+                c.recentLoadTask?.cancel(); c.recentLoadTask = nil
+                let long = (1...14).map { "\($0). 第 \($0) 段交付说明：已完成刘海动态岛的视觉精修、深浅色对比测试与外接屏胶囊降级态检查。" }.joined(separator: "\n\n")
+                c.ui.recentContent[IslandUIState.recentKey(r)] = .loaded("## 交付报告\n\n" + long)
+                c.schedulePlace()
+            }
+            }
         case "unread-failed":
             c?.setExpanded(true)
             c?.selectTab(.unread)
@@ -308,7 +320,7 @@ enum IslandFixtures {
             return [HostSnapshot(host: .local, reachable: true, bots: [calendar, coderPlain] + extras)]
         case "unread-expanded":
             return [HostSnapshot(host: .local, reachable: true, bots: [unread])]
-        case "tabs-unread", "unread-countdown", "busy-reply", "recent-tab", "decision-snooze", "unread-failed", "unread-uncertain":
+        case "tabs-unread", "unread-countdown", "busy-reply", "recent-tab", "recent-long", "decision-snooze", "unread-failed", "unread-uncertain":
             let items = [
                 item("d1", "文档助手", .local, "调整默认定时检查间隔", "默认定时检查间隔设成多少秒？",
                      "三种档位都已测通，默认值等你拍板。", ["30 秒", "15 秒", "60 秒"], minutes: 6),
