@@ -17,11 +17,18 @@ struct QuickDispatchTests {
     }
     let bots = [localBot("甲"), localBot("乙", ago: 10), localBot("丙", ago: 20)]
 
+    /// 记下哪些 bot 的对话一览已经读完、交回给了模型。
+    @MainActor final class LoadLog { var returned: [String] = [] }
+
     /// `gates` 里的 bot 读对话一览会挂在闸门前，测试 `open()` 才返回（控制先后，不靠延时）。
-    private func model(chats: [String: ChatList] = [:], gates: [String: TestGate] = [:]) -> QuickDispatchModel {
+    /// 假读取在主线程跑：记进 `log` 后直接返回，模型同一轮主线程里就接着处理（采用或丢弃），
+    /// 所以测试看到 `log` 里有它时，模型那边一定已经处理完这次结果。
+    private func model(chats: [String: ChatList] = [:], gates: [String: TestGate] = [:],
+                       log: LoadLog? = nil) -> QuickDispatchModel {
         let m = QuickDispatchModel(defaults: UserDefaults(suiteName: "test.qd.\(UUID())")!)
-        m.chatLoader = { bot in
+        m.chatLoader = { @MainActor bot in
             if let g = gates[bot.name] { await g.wait() }
+            log?.returned.append(bot.name)
             return chats[bot.name]
         }
         return m
@@ -126,8 +133,8 @@ struct QuickDispatchTests {
 
     @Test("对话一览到了才有「接着聊」；切走后旧 bot 的晚到结果被丢弃；读失败只是没有「接着聊」")
     func staleChatsDropped() async {
-        let gateA = TestGate(), gateB = TestGate()
-        let m = model(chats: ["甲": list("甲的旧话题"), "乙": list("乙的旧话题")], gates: ["甲": gateA, "乙": gateB])
+        let gateA = TestGate(), gateB = TestGate(), log = LoadLog()
+        let m = model(chats: ["甲": list("甲的旧话题"), "乙": list("乙的旧话题")], gates: ["甲": gateA, "乙": gateB], log: log)
         m.load(bots)
         #expect(m.destinations == [.home, .newChat])
         #expect(await eventually { gateA.waiting == 1 })   // 甲 的对话一览已在读、还没回来
@@ -138,7 +145,8 @@ struct QuickDispatchTests {
         #expect(m.current?.name == "乙")
         #expect(m.destinations == [.home, .newChat, .chat(id: "id-乙的旧话题", title: "乙的旧话题")])
         gateA.open()           // 甲 严格晚于乙回来：晚到结果必须丢弃
-        #expect(await eventually { gateA.waiting == 0 })
+        #expect(await eventually { log.returned.contains("甲") }, "甲 的读取必须真正回到模型")
+        #expect(log.returned == ["乙", "甲"], "乙 先回、甲 后回")
         await settle()
         #expect(m.current?.name == "乙")
         #expect(m.destinations == [.home, .newChat, .chat(id: "id-乙的旧话题", title: "乙的旧话题")])

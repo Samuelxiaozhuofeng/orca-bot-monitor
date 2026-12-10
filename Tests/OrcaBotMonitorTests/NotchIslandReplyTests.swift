@@ -148,8 +148,8 @@ struct NotchIslandReplyTests {
 
         #expect(c.submitReply(target))
         c.setExpanded(false)
-        await replyWaitFor { spy.calls.count == 1 }
-        await replyPause(0.25)
+        // 等标已读回调到了、这一发也离开发送中，再核对（不靠固定时长）
+        await replyWaitFor { !marked.isEmpty && c.ui.replySends[target.draftKey]?.isInFlight != true }
         #expect(spy.calls.count == 1)
         try #require(spy.calls.count > 0)
         #expect(spy.calls[0].message == "好的我看看")
