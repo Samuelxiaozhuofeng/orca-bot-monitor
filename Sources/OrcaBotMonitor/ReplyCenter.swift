@@ -21,14 +21,18 @@ final class ReplyCenter: ObservableObject {
     /// 一条回答发出去了（用来撤掉这个问题的「稍后提醒」）。
     var onSent: ((Outbox.Entry) -> Void)?
 
-    init(sender: MessageSender = MessageSender(), undoDelay: TimeInterval = 3, linger: TimeInterval = 1.3) {
-        self.sender = sender; self.undoDelay = undoDelay; self.linger = linger
+    /// 倒数、发出时间与收起判断共用的同一个时钟（测试里换成可手动推进的假钟）。
+    let clock: TimerClock
+
+    init(sender: MessageSender = MessageSender(), undoDelay: TimeInterval = 3, linger: TimeInterval = 1.3,
+         clock: TimerClock = .live) {
+        self.sender = sender; self.undoDelay = undoDelay; self.linger = linger; self.clock = clock
     }
 
     func entry(_ key: String) -> Outbox.Entry? { outbox.entry(key) }
 
     /// 已经回答并发出的问题（面板据此收起卡片）。
-    var answeredKeys: Set<String> { outbox.answered(now: Date(), linger: linger) }
+    var answeredKeys: Set<String> { outbox.answered(now: clock.now(), linger: linger) }
 
     /// 至今发出过的全部问题（含一并答掉的），不论发出多久。
     var sentKeys: Set<String> { outbox.answered(now: .distantFuture, linger: 0) }
@@ -39,23 +43,48 @@ final class ReplyCenter: ObservableObject {
                 immediately: Bool = false, fromNotification: Bool = false,
                 alsoAnswers: [String] = [], panelRetry: Bool = true) -> Bool {
         let delay = immediately ? 0 : undoDelay
-        guard outbox.schedule(key: key, answer: answer, message: message, target: target, now: Date(),
+        guard outbox.schedule(key: key, answer: answer, message: message, target: target, now: clock.now(),
                               delay: delay, fromNotification: fromNotification,
                               alsoAnswers: alsoAnswers, panelRetry: panelRetry) else {
             AppLog.info("这个问题已在发送或已发出，不重复发：\(key)")
             return false
         }
-        if delay <= 0 { pump() } else {
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                self?.pump()
-            }
-        }
+        if delay <= 0 { pump() } else { startCountdown(key) }
         return true
     }
 
     func undo(_ key: String) {
-        if outbox.undo(key) { AppLog.info("撤销了待发回复：\(key)") }
+        guard outbox.undo(key) else { return }
+        countdowns[key]?.task.cancel()
+        countdowns[key] = nil
+        AppLog.info("撤销了待发回复：\(key)")
+    }
+
+    /// 每个问题当前那一轮倒数（带编号，旧一轮收尾时不会把撤销后重选的新一轮删掉）。
+    private var countdowns: [String: (id: Int, task: Task<Void, Never>)] = [:]
+    private var countdownSerial = 0
+
+    /// 按条目自己的到点时刻等：醒早了（单调钟 / 墙钟微小偏差）就补等剩下的，绝不卡在倒数；
+    /// 撤销即取消；到点后条目若已不在倒数（已发、已撤销）就收手。
+    private func startCountdown(_ key: String) {
+        countdownSerial += 1
+        let id = countdownSerial
+        countdowns[key]?.task.cancel()
+        let task = Task { [weak self, clock] in
+            while !Task.isCancelled {
+                guard let left = self?.remaining(key) else { break }
+                if left > 0 { await clock.sleep(left); continue }
+                self?.pump()
+            }
+            if self?.countdowns[key]?.id == id { self?.countdowns[key] = nil }
+        }
+        countdowns[key] = (id, task)
+    }
+
+    /// 这条还在倒数时离到点还有几秒（不在倒数返回 nil）。
+    private func remaining(_ key: String) -> TimeInterval? {
+        guard case .counting(let until)? = outbox.entries[key]?.phase else { return nil }
+        return until.timeIntervalSince(clock.now())
     }
 
     func retry(_ key: String) {
@@ -64,7 +93,7 @@ final class ReplyCenter: ObservableObject {
     }
 
     private func pump() {
-        for e in outbox.takeDue(now: Date()) { deliver(e) }
+        for e in outbox.takeDue(now: clock.now()) { deliver(e) }
     }
 
     private func deliver(_ e: Outbox.Entry) {
@@ -77,12 +106,12 @@ final class ReplyCenter: ObservableObject {
                 AppLog.info("发给「\(e.target.botName)」失败：\(error)")
             }
             guard let self else { return }
-            self.outbox.finish(e.key, error: err, now: Date())
+            self.outbox.finish(e.key, error: err, now: self.clock.now())
             if e.fromNotification { self.onNotificationResult?(e, err, uncertain) }
             if err == nil {
                 self.onSent?(e)
                 self.onAnsweredChange?()
-                try? await Task.sleep(nanoseconds: UInt64((self.linger + 0.1) * 1_000_000_000))
+                await self.clock.sleep(self.linger + 0.1)
                 self.objectWillChange.send()
                 self.onAnsweredChange?()
             }

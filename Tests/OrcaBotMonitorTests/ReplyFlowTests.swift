@@ -26,7 +26,6 @@ final class FakeSend: CommandRunning, @unchecked Sendable {
     }
 }
 
-private func wait(_ s: TimeInterval) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
 
 @MainActor
 @Suite("面板拍板与快速派活", .serialized)
@@ -35,46 +34,90 @@ struct ReplyFlowTests {
 
     @Test("点了选项先倒数，期间连点只发一条；到点发出，过一会儿问题收起")
     func countdownThenSendOnce() async {
-        let fake = FakeSend()
-        let c = ReplyCenter(sender: MessageSender(runner: fake), undoDelay: 0.3, linger: 0.1)
+        let fake = FakeSend(), clk = ManualClock()
+        let c = ReplyCenter(sender: MessageSender(runner: fake), undoDelay: 3, linger: 1.3, clock: clk.clock)
         #expect(c.answer(key: "k", answer: "色块", message: "关于…色块", target: target))
         #expect(!c.answer(key: "k", answer: "横线", message: "关于…横线", target: target))
         if case .counting = c.entry("k")?.phase {} else { Issue.record("应在倒数") }
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 2.9)                     // 还差 0.1 秒：不发
+        await settle()
         #expect(fake.sent.isEmpty)
-        await wait(0.6)
-        #expect(fake.sent == ["关于…色块"])
-        await wait(0.3)
+        if case .counting = c.entry("k")?.phase {} else { Issue.record("没到点应仍在倒数") }
+        clk.advance(by: 0.1)
+        #expect(await eventually { fake.sent == ["关于…色块"] })
+        #expect(await eventually { if case .sent = c.entry("k")?.phase { true } else { false } })
+        #expect(c.answeredKeys.isEmpty)          // 「✓ 已发」还要停留一会儿
+        clk.advance(by: 1.5)
         #expect(c.answeredKeys == ["k"])
         #expect(!c.answer(key: "k", answer: "横线", message: "x", target: target))
+        await settle()
         #expect(fake.sent.count == 1)
     }
 
     @Test("倒数期间撤销：什么都不发；再选一次只发新选的")
     func undo() async {
-        let fake = FakeSend()
-        let c = ReplyCenter(sender: MessageSender(runner: fake), undoDelay: 0.3, linger: 0.1)
+        let fake = FakeSend(), clk = ManualClock()
+        let c = ReplyCenter(sender: MessageSender(runner: fake), undoDelay: 3, linger: 0.1, clock: clk.clock)
         c.answer(key: "k", answer: "A", message: "A", target: target)
         c.undo("k")
         #expect(c.entry("k") == nil)
         c.answer(key: "k", answer: "B", message: "B", target: target)
-        await wait(0.7)
+        clk.advance(by: 3)
+        #expect(await eventually { fake.sent == ["B"] })
+        await settle()
         #expect(fake.sent == ["B"])
+    }
+
+    @Test("撤销会真正停掉倒数；撤销后立刻重选，新倒数不被误停、旧倒数不提前发、只发一次")
+    func undoCancelsCountdownAndReanswerKeepsNew() async {
+        let fake = FakeSend(), clk = ManualClock()
+        let c = ReplyCenter(sender: MessageSender(runner: fake), undoDelay: 3, linger: 0.1, clock: clk.clock)
+        c.answer(key: "k", answer: "A", message: "A", target: target)
+        #expect(await eventually { clk.sleepers == 1 })
+        c.undo("k")
+        #expect(await eventually { clk.sleepers == 0 })      // 旧倒数被取消，不再挂着
+        clk.advance(by: 1)
+        c.answer(key: "k", answer: "B", message: "B", target: target)
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 2.5)                                  // 旧倒数本该到点的时刻：新的还没到
+        await settle()
+        #expect(fake.sent.isEmpty)
+        if case .counting = c.entry("k")?.phase {} else { Issue.record("新选的应仍在倒数") }
+        clk.advance(by: 0.5)
+        #expect(await eventually { fake.sent == ["B"] })
+        await settle()
+        #expect(fake.sent == ["B"])
+    }
+
+    @Test("时钟早醒一点点（还差 1 毫秒）：不会永远卡在倒数，补等剩下的再发")
+    func earlyWakeDoesNotStick() async {
+        let fake = FakeSend(), clk = ManualClock()
+        clk.earlyBy = 0.001
+        let c = ReplyCenter(sender: MessageSender(runner: fake), undoDelay: 3, linger: 0.1, clock: clk.clock)
+        c.answer(key: "k", answer: "A", message: "A", target: target)
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 2.9995)                               // 早醒：到点前 0.5 毫秒被叫醒
+        await settle()
+        #expect(fake.sent.isEmpty)
+        clk.advance(by: 0.001)
+        #expect(await eventually { fake.sent == ["A"] })
+        #expect(await eventually { if case .sent = c.entry("k")?.phase { true } else { false } })
     }
 
     @Test("发送失败：原处显示原因，可重试，重试成功只多发一条")
     func failureThenRetry() async {
         let fake = FakeSend()
         fake.fail = true
-        let c = ReplyCenter(sender: MessageSender(runner: fake), undoDelay: 0, linger: 0.1)
+        let c = ReplyCenter(sender: MessageSender(runner: fake), undoDelay: 0, linger: 0.1, clock: ManualClock().clock)
         c.answer(key: "k", answer: "A", message: "A", target: target, immediately: true)
-        await wait(0.2)
-        #expect(c.entry("k")?.phase == .failed("没发：Orca 里找不到这段聊天了（可能已关闭）"))
+        #expect(await eventually { c.entry("k")?.phase == .failed("没发：Orca 里找不到这段聊天了（可能已关闭）") })
         fake.fail = false
         c.retry("k")
         c.retry("k")
-        await wait(0.2)
+        #expect(await eventually { if case .sent = c.entry("k")?.phase { true } else { false } })
+        await settle()
         #expect(fake.sent == ["A"])
-        if case .sent = c.entry("k")?.phase {} else { Issue.record("应已发出") }
     }
 
     @Test("快速派活：Tab 首尾相接地换 bot")

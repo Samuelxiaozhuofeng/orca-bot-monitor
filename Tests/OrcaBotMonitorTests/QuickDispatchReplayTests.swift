@@ -147,23 +147,34 @@ struct QuickDispatchReplayTests {
     func activityCancelsAutoClose() async {
         let m = model()
         m.load(bots)
-        m.autoCloseDelay = 0.2
+        let clk = ManualClock()
+        m.clock = clk.clock
+        m.autoCloseDelay = 5
         var closes = 0
         m.onAutoClose = { closes += 1 }
         m.text = "一"
         _ = await m.send(using: Spy().send)
         m.toggleMenu(.bot); m.toggleMenu(.bot)                   // 点开列表又收起（不清提示）
-        await wait(0.3)
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 5)
+        #expect(await eventually { m.phase == .editing })
+        await settle()
         #expect(closes == 0 && m.phase == .editing)
         m.text = "二"
         _ = await m.send(using: Spy().send)
         m.noteActivity()                                          // 点了面板 / 按了别的键
-        await wait(0.3)
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 5)
+        #expect(await eventually { m.phase == .editing })
+        await settle()
         #expect(closes == 0)
         m.text = "三"
         _ = await m.send(using: Spy().send)
-        await wait(0.3)
-        #expect(closes == 1)                                      // 没动过才自动关
+        #expect(await eventually { clk.sleepers == 1 })
+        clk.advance(by: 5)
+        #expect(await eventually { closes == 1 })                 // 没动过才自动关
+        await settle()
+        #expect(closes == 1)
     }
 
     @Test("第 9 条：本应用里点在面板以外（菜单栏图标、设置窗口）也收起")
